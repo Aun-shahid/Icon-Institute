@@ -3792,6 +3792,15 @@ a.site-footer__contact:hover .site-footer__icon {
   margin-bottom: 2rem;
 }
 
+/* Phones: drop the list's default 40px indent so the module cards line up with
+   the summary cards, and let a card shrink below 250px on the narrowest screens. */
+@media (max-width: 767px) {
+  .admin-module-grid {
+    padding-left: 0;
+    grid-template-columns: repeat(auto-fit, minmax(min(250px, 100%), 1fr));
+  }
+}
+
 .admin-module-card {
   position: relative;
   overflow: hidden;
