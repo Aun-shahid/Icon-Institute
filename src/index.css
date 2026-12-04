@@ -5989,6 +5989,18 @@ a, a:hover { color: #861a14; }
   flex-shrink: 0;
 }
 
+/* Download items: Up / Down sit on the right, next to Remove. */
+.admin-json-item__move {
+  display: inline-flex;
+  gap: 0.35rem;
+  margin-left: auto;
+  flex-shrink: 0;
+}
+
+.admin-json-item__move + .admin-json-item__remove {
+  margin-left: -0.6rem;
+}
+
 /* --- contact departments --- */
 
 .admin-dept-row {

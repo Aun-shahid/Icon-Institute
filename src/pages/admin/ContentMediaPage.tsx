@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { PanelCard } from '../../components/admin/AdminUI';
-import { ImageField, errorText, formatWhen } from '../../components/admin/cms';
+import { FileField, ImageField, errorText, formatWhen } from '../../components/admin/cms';
 import { showToast } from '../../components/admin/Toast';
 import { useAuth } from '../../hooks/useAuth';
 import { api, type PageDetail, type PageInfo } from '../../lib/api';
@@ -41,6 +41,63 @@ function setAtPath(root: Json, path: (string | number)[], value: Json): Json {
   return root;
 }
 
+/* --------------------------------------------- Download page: items + files */
+
+// Only the Download page's brochures & flyers list gets reorder controls and the
+// media-library file picker; every other page keeps the generic editor as is.
+const isDownloadList = (path: (string | number)[]) =>
+  path.length === 2 && path[0] === 'informationMaterial' && path[1] === 'materials';
+const isDownloadItem = (path: (string | number)[]) =>
+  path.length === 3 && isDownloadList(path.slice(0, 2)) && typeof path[2] === 'number';
+const isDownloadFile = (path: (string | number)[]) =>
+  path.length === 4 && isDownloadItem(path.slice(0, 3)) && path[3] === 'file';
+
+function moveEntry(list: Json[], index: number, delta: number): Json[] {
+  const target = index + delta;
+  if (target < 0 || target >= list.length) return list;
+  const next = [...list];
+  [next[index], next[target]] = [next[target], next[index]];
+  return next;
+}
+
+/** A download's file: chosen from (or uploaded to) the media library, or an external link. */
+function DownloadFileField({
+  value,
+  onChange,
+}: {
+  value: Json;
+  onChange: (value: string | null) => void;
+}) {
+  const current = typeof value === 'string' && value ? value : null;
+  // The link box shows only an external address; a Media Library file is shown
+  // by the picker above. (Plain text input: a type="url" box would block saving
+  // when the value is a /media/… path.)
+  const external = current && /^https?:\/\//i.test(current) ? current : '';
+  return (
+    <div className="cms-field-wide">
+      <FileField
+        label="File"
+        value={current}
+        onChange={onChange}
+        hint="Choose a PDF or other document from the Media Library (or upload a new one there)."
+      />
+      <label>
+        Or link to an external address
+        <input
+          type="text"
+          inputMode="url"
+          placeholder="https://…"
+          value={external}
+          onChange={(e) => onChange(e.target.value.trim() ? e.target.value : null)}
+        />
+        <span className="field-hint">
+          Leave empty to show “Document coming soon” on the website.
+        </span>
+      </label>
+    </div>
+  );
+}
+
 /* ------------------------------------------------------------ field editor */
 
 function Field({
@@ -68,6 +125,10 @@ function Field({
       rows: Math.min(10, Math.max(3, Math.ceil(text.length / 80))),
     };
   });
+
+  if (isDownloadFile(path)) {
+    return <DownloadFileField value={value} onChange={(url) => onEdit(path, url)} />;
+  }
 
   if (isImageField(String(fieldKey), value)) {
     return (
@@ -169,6 +230,34 @@ function Field({
                       `${label} ${index + 1}`
                   )
                 : `${label} ${index + 1}`}
+              {isDownloadList(path) && (
+                <span className="admin-json-item__move">
+                  <button
+                    type="button"
+                    className="row-action"
+                    disabled={index === 0}
+                    aria-label={`Move item ${index + 1} up`}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      onEdit(path, moveEntry(value, index, -1));
+                    }}
+                  >
+                    ↑ Up
+                  </button>
+                  <button
+                    type="button"
+                    className="row-action"
+                    disabled={index === value.length - 1}
+                    aria-label={`Move item ${index + 1} down`}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      onEdit(path, moveEntry(value, index, 1));
+                    }}
+                  >
+                    ↓ Down
+                  </button>
+                </span>
+              )}
               <button
                 type="button"
                 className="row-action row-action--danger admin-json-item__remove"
@@ -200,7 +289,11 @@ function Field({
             className="btn btn--light"
             onClick={() => {
               // New entries start as a copy of the last one — every key present.
-              const template = JSON.parse(JSON.stringify(value[value.length - 1])) as Json;
+              // A new download starts empty instead (no copied title or file link);
+              // it is added at the end and can then be moved with Up / Down.
+              const template = isDownloadList(path)
+                ? ({ title: '', file: '', description: '' } as Json)
+                : (JSON.parse(JSON.stringify(value[value.length - 1])) as Json);
               onEdit(path, [...value, template]);
             }}
           >
@@ -213,6 +306,8 @@ function Field({
 
   if (value && typeof value === 'object') {
     const entries = Object.entries(value);
+    // Every download item offers the file picker, even one saved without a file.
+    if (isDownloadItem(path) && !('file' in value)) entries.push(['file', null]);
     // An entry inside a repeatable list is keyed by its position; the card
     // around it already says which one it is, so no "0" heading.
     const isListEntry = /^\d+$/.test(String(fieldKey));
