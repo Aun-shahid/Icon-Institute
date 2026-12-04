@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { PanelCard } from '../../components/admin/AdminUI';
 import { ImageField, errorText, formatWhen } from '../../components/admin/cms';
 import { showToast } from '../../components/admin/Toast';
@@ -263,7 +264,17 @@ export function ContentMediaPage() {
   const { can } = useAuth();
   const [pages, setPages] = useState<PageInfo[] | null>(null);
   // Chosen once the list arrives, so we never request a page that is absent.
-  const [selected, setSelected] = useState('');
+  const [chosen, setChosen] = useState('');
+  // A page named in the URL (e.g. /admin/content?page=download, the sidebar's
+  // "Download Content" link) wins, once the list confirms it exists.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const requested = searchParams.get('page');
+  const selected =
+    requested && pages?.some((p) => p.page === requested) ? requested : chosen;
+  const setSelected = (page: string) => {
+    setChosen(page);
+    setSearchParams({ page }, { replace: true });
+  };
   const [detail, setDetail] = useState<PageDetail | null>(null);
   const [data, setData] = useState<Json | null>(null);
   const [dirty, setDirty] = useState(false);
@@ -278,7 +289,7 @@ export function ContentMediaPage() {
       .then((list) => {
         setPages(list);
         const initial = list.find((p) => p.page === 'home') ?? list[0];
-        if (initial) setSelected(initial.page);
+        if (initial) setChosen(initial.page);
         else setLoading(false);
       })
       .catch((err: unknown) => {

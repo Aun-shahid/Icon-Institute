@@ -219,7 +219,7 @@ function ApplicationsPanel() {
         }}
       />
 
-      <div className="admin-table-wrap">
+      <div className="admin-table-wrap admin-table-wrap--sticky-actions">
         <table className="admin-table">
           <thead>
             <tr>
@@ -686,7 +686,7 @@ export function JobsManagerPage() {
         </Modal>
       )}
 
-      <div className="admin-table-wrap">
+      <div className="admin-table-wrap admin-table-wrap--sticky-actions">
         <table className="admin-table">
           <thead>
             <tr>

@@ -1,4 +1,4 @@
-import { Link, NavLink, Navigate, Outlet, useLocation } from 'react-router-dom';
+import { Link, Navigate, Outlet, useLocation } from 'react-router-dom';
 import { adminNav } from '../../data/admin/adminNav';
 import { useAuth } from '../../hooks/useAuth';
 import { useState } from 'react';
@@ -6,8 +6,29 @@ import { GlobeIcon } from '../../components/Icons';
 import { PasswordGate } from './PasswordGate';
 import { ToastHost } from '../../components/admin/Toast';
 
+/** Nav entries with a ?page=… query (e.g. Download Content) match that page only. */
+function queryEntryFor(pathname: string, search: string) {
+  const page = new URLSearchParams(search).get('page');
+  return adminNav.find((item) => {
+    const [path, query] = item.href.split('?');
+    return query !== undefined && path === pathname && new URLSearchParams(query).get('page') === page;
+  });
+}
+
+/** Whether a nav entry is the current section (one entry at a time). */
+function isNavActive(href: string, pathname: string, search: string) {
+  const queryEntry = queryEntryFor(pathname, search);
+  if (queryEntry) return queryEntry.href === href;
+  if (href.includes('?')) return false;
+  if (href === '/admin') return pathname === '/admin';
+  return pathname === href || pathname.startsWith(`${href}/`);
+}
+
 /** Longest matching nav href wins, so nested routes still resolve to a section. */
-function currentSection(pathname: string) {
+function currentSection(pathname: string, search: string) {
+  const queryEntry = queryEntryFor(pathname, search);
+  if (queryEntry) return queryEntry.label;
+
   const exact = adminNav.find((item) => item.href === pathname);
   if (exact) return exact.label;
 
@@ -79,7 +100,7 @@ export function AdminLayout() {
     return <PasswordGate />;
   }
 
-  const section = currentSection(location.pathname);
+  const section = currentSection(location.pathname, location.search);
 
   const groups = [
     { id: 'main' as const, label: 'Overview' },
@@ -109,13 +130,14 @@ export function AdminLayout() {
                   .filter((item) => item.group === g.id)
                   .map((item) => (
                     <li key={item.href}>
-                      <NavLink
+                      <Link
                         to={item.href}
-                        end={item.href === '/admin'}
+                        className={isNavActive(item.href, location.pathname, location.search) ? 'active' : undefined}
+                        aria-current={isNavActive(item.href, location.pathname, location.search) ? 'page' : undefined}
                         onClick={() => setNavOpen(false)}
                       >
                         {item.label}
-                      </NavLink>
+                      </Link>
                     </li>
                   ))}
               </ul>

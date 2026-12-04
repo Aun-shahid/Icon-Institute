@@ -7,6 +7,9 @@ export type AdminNavItem = {
 export const adminNav: AdminNavItem[] = [
   { label: 'Dashboard', href: '/admin', group: 'main' },
   { label: 'Content & Media', href: '/admin/content', group: 'content' },
+  // Shortcut to the same Content & Media editor, opened on the Download page
+  // (brochures, flyers and other downloadable files).
+  { label: 'Download Content', href: '/admin/content?page=download', group: 'content' },
   { label: 'News Manager', href: '/admin/news', group: 'content' },
   { label: 'Jobs Manager', href: '/admin/jobs', group: 'content' },
   { label: 'Projects Manager', href: '/admin/projects', group: 'content' },

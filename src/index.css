@@ -4760,6 +4760,41 @@ a.site-footer__contact:hover .site-footer__icon {
   color: hsl(var(--muted-foreground));
 }
 
+/* Jobs Manager tables: the Actions column stays on screen when a table is wider
+   than the screen and scrolls sideways (the other columns slide underneath).
+   No visual change when the table fits. */
+.admin-table-wrap--sticky-actions .admin-table th:last-child,
+.admin-table-wrap--sticky-actions .admin-table td:last-child {
+  position: sticky;
+  right: 0;
+  z-index: 1;
+}
+
+.admin-table-wrap--sticky-actions .admin-table td:last-child {
+  background: hsl(var(--card));
+  transition: background var(--dur-fast) var(--transition-smooth);
+}
+
+.admin-table-wrap--sticky-actions .admin-table tbody tr:hover td:last-child {
+  background: hsl(var(--muted));
+}
+
+@media (min-width: 769px) {
+  /* `clip` instead of `hidden`: the scrolling wrapper, not the table, must be
+     the sticky column's container. (Below 769px the table scrolls itself.) */
+  .admin-table-wrap--sticky-actions .admin-table {
+    overflow: clip;
+  }
+}
+
+/* Smaller screens: long candidate e-mail addresses may break, so the table fits
+   more often (desktop keeps addresses on one line). */
+@media (max-width: 1279px) {
+  .applications-panel .admin-table a[href^='mailto:'] {
+    overflow-wrap: anywhere;
+  }
+}
+
 /* Application statuses (Jobs → Applications received) */
 .applications-panel {
   margin-top: 2.5rem;
