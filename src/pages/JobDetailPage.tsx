@@ -5,6 +5,7 @@ import { homePage as bundledHome, type HomePage as HomeData } from '../data/home
 import { PageHero } from '../components/PageHero';
 import { Seo } from '../components/Seo';
 import { usePublished } from '../hooks/usePublished';
+import { formatEuropeanDate } from '../lib/dates';
 
 /** A titled bullet list inside a job section; renders nothing when empty. */
 function BulletList({ title, items }: { title: string; items: string[] }) {
@@ -67,8 +68,8 @@ export function JobDetailPage() {
           </p>
           <p className="job-card__meta">
             Expertise: {job.expertise} · Published{' '}
-            <time dateTime={job.published}>{job.published}</time> · Deadline{' '}
-            <time dateTime={job.deadline}>{job.deadline}</time>
+            <time dateTime={job.published}>{formatEuropeanDate(job.published)}</time> · Deadline{' '}
+            <time dateTime={job.deadline}>{formatEuropeanDate(job.deadline)}</time>
           </p>
 
           {sections.map((section, s) => (

@@ -5,6 +5,7 @@ import { PageHero } from '../components/PageHero';
 import { Seo } from '../components/Seo';
 import { pageSeo } from '../data/seo';
 import { usePublished } from '../hooks/usePublished';
+import { formatEuropeanDate } from '../lib/dates';
 
 export function JobsPage() {
   // Intro texts come from the CMS-managed "Jobs page" content; the listings
@@ -67,7 +68,7 @@ export function JobsPage() {
                       </p>
                       <p className="job-card__meta">
                         Expertise: {job.expertise} · Apply by{' '}
-                        <time dateTime={job.deadline}>{job.deadline}</time>
+                        <time dateTime={job.deadline}>{formatEuropeanDate(job.deadline)}</time>
                       </p>
                     </header>
                     <p>{job.summary}</p>

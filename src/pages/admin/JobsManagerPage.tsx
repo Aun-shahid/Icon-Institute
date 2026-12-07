@@ -8,7 +8,6 @@ import {
   VersionsDialog,
   WorkflowActions,
   errorText,
-  formatWhen,
   useApiList,
 } from '../../components/admin/cms';
 import { FormSection, Modal, Wide } from '../../components/admin/Modal';
@@ -21,6 +20,7 @@ import {
 import { classicJobSections } from '../../data/jobSections';
 import { confirmToast, showToast } from '../../components/admin/Toast';
 import { useAuth } from '../../hooks/useAuth';
+import { formatEuropeanDate, formatEuropeanDateTime } from '../../lib/dates';
 import {
   api,
   authorizedDownload,
@@ -115,7 +115,7 @@ function ApplicationDetailsDialog({
           <dt>Job</dt>
           <dd>{app.job_title}</dd>
           <dt>Received</dt>
-          <dd>{formatWhen(app.created_at)}</dd>
+          <dd>{formatEuropeanDateTime(app.created_at)}</dd>
           <dt>Consent</dt>
           <dd>
             {app.consent === undefined
@@ -127,7 +127,7 @@ function ApplicationDetailsDialog({
           <dt>Notification email</dt>
           <dd>
             {app.email_status === 'sent'
-              ? `Sent ${formatWhen(app.emailed_at)}`
+              ? `Sent ${formatEuropeanDateTime(app.emailed_at)}`
               : app.email_status === 'failed'
                 ? `Not sent: ${app.email_error ?? 'unknown reason'} (the application is stored here)`
                 : app.email_status === 'pending'
@@ -239,7 +239,7 @@ function ApplicationsPanel() {
             ) : (
               rows.map((row) => (
                 <tr key={row.id}>
-                  <td className="admin-table__num">{formatWhen(row.created_at)}</td>
+                  <td className="admin-table__num">{formatEuropeanDateTime(row.created_at)}</td>
                   <td>
                     {row.name}
                     <br />
@@ -708,7 +708,7 @@ export function JobsManagerPage() {
                 <tr key={item.id}>
                   <td>{item.title}</td>
                   <td>{item.type}</td>
-                  <td className="admin-table__num">{item.deadline}</td>
+                  <td className="admin-table__num">{formatEuropeanDate(item.deadline)}</td>
                   <td>
                     <StatusPill value={item.status} />
                   </td>

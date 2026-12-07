@@ -13,6 +13,7 @@ import {
 } from '../../components/admin/cms';
 import { confirmToast, showToast } from '../../components/admin/Toast';
 import { useAuth } from '../../hooks/useAuth';
+import { formatEuropeanDate } from '../../lib/dates';
 import { jobSectionsFor } from '../../data/jobSections';
 import {
   api,
@@ -173,7 +174,7 @@ function JobPreview({ item }: { item: JobItem }) {
         {item.type} · {item.location}
       </p>
       <p>
-        Expertise: {item.expertise} · Apply by {item.deadline}
+        Expertise: {item.expertise} · Apply by {formatEuropeanDate(item.deadline)}
       </p>
       <p>
         <em>{item.summary}</em>
