@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { EmptyRow, FilterBar } from '../../components/admin/AdminUI';
 import { Pagination } from '../../components/Pagination';
 import { ApiError, api, type AuditEntry } from '../../lib/api';
@@ -28,41 +28,62 @@ export function AuditLogPage() {
   const [total, setTotal] = useState(0);
   const [totalPages, setTotalPages] = useState(0);
   const [actions, setActions] = useState<string[]>([]);
-  const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError('');
-    try {
-      const result = await api.audit.list({
+  // The list is loading until a response for exactly the current filters and
+  // page has arrived; the previous figures stay on screen meanwhile.
+  const requestKey = JSON.stringify([q, action, page]);
+  const [loadedKey, setLoadedKey] = useState<string | null>(null);
+  const loading = loadedKey !== requestKey;
+
+  useEffect(() => {
+    // Responses for filters or a page that are no longer current are ignored,
+    // so an older request that answers late cannot replace newer results.
+    let ignore = false;
+    api.audit
+      .list({
         search: q || undefined,
         action: action || undefined,
         page,
         page_size: PAGE_SIZE,
-      });
-      setRows(result.items);
-      setTotal(result.total);
-      setTotalPages(result.total_pages);
-    } catch (err) {
-      setError(
-        err instanceof ApiError ? err.message : 'Could not load the audit log.'
+      })
+      .then(
+        (result) => {
+          if (ignore) return;
+          setRows(result.items);
+          setTotal(result.total);
+          setTotalPages(result.total_pages);
+          setLoadedKey(requestKey);
+        },
+        (err: unknown) => {
+          if (ignore) return;
+          setError(
+            err instanceof ApiError ? err.message : 'Could not load the audit log.'
+          );
+          setRows([]);
+          setTotal(0);
+          setTotalPages(0);
+          setLoadedKey(requestKey);
+        }
       );
-      setRows([]);
-      setTotal(0);
-      setTotalPages(0);
-    } finally {
-      setLoading(false);
-    }
-  }, [q, action, page]);
+    return () => {
+      ignore = true;
+    };
+  }, [requestKey, q, action, page]);
 
-  useEffect(() => {
-    void load();
-  }, [load]);
+  // Every change that loads a new list clears the previous error, and filter
+  // changes always return to the first page of results.
+  const changePage = (next: number) => {
+    setError('');
+    setPage(next);
+  };
 
-  useEffect(() => {
+  const changeFilters = (next: { q?: string; action?: string }) => {
+    setError('');
+    if (next.q !== undefined) setQ(next.q);
+    if (next.action !== undefined) setAction(next.action);
     setPage(1);
-  }, [q, action]);
+  };
 
   useEffect(() => {
     api.audit
@@ -94,24 +115,21 @@ export function AuditLogPage() {
           label: 'Search audit log',
           value: q,
           placeholder: 'User, action or description…',
-          onChange: setQ,
+          onChange: (value) => changeFilters({ q: value }),
         }}
         selects={[
           {
             id: 'audit-action',
             label: 'Action',
             value: action,
-            onChange: setAction,
+            onChange: (value) => changeFilters({ action: value }),
             allLabel: 'All actions',
             options: actions.map((a) => ({ value: a, label: labelAction(a) })),
           },
         ]}
         resultCount={rows.length}
         totalCount={total}
-        onReset={() => {
-          setQ('');
-          setAction('');
-        }}
+        onReset={() => changeFilters({ q: '', action: '' })}
       />
 
       <div className="admin-table-wrap">
@@ -150,7 +168,7 @@ export function AuditLogPage() {
       <Pagination
         page={page}
         totalPages={totalPages}
-        onChange={setPage}
+        onChange={changePage}
         from={from}
         to={to}
         total={total}

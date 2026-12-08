@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import {
   EmptyRow,
   FilterBar,
@@ -57,8 +57,9 @@ export function UsersRolesPage() {
   const [rows, setRows] = useState<CmsUser[]>([]);
   const [total, setTotal] = useState(0);
   const [totalPages, setTotalPages] = useState(0);
-  const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  // Bumped to reload the current list after a change to a user.
+  const [reloadCount, setReloadCount] = useState(0);
 
   const [editing, setEditing] = useState<CmsUser | null>(null);
   const [creating, setCreating] = useState(false);
@@ -69,44 +70,67 @@ export function UsersRolesPage() {
   const [resetTarget, setResetTarget] = useState<CmsUser | null>(null);
   const [resetPassword, setResetPassword] = useState('');
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError('');
-    try {
-      const result = await api.users.list({
+  // The list is loading until a response for exactly the current filters,
+  // page and reload has arrived; the previous figures stay on screen meanwhile.
+  const requestKey = JSON.stringify([q, role, twoFa, page, reloadCount]);
+  const [loadedKey, setLoadedKey] = useState<string | null>(null);
+  const loading = loadedKey !== requestKey;
+
+  useEffect(() => {
+    // Responses for filters or a page that are no longer current are ignored,
+    // so an older request that answers late cannot replace newer results.
+    let ignore = false;
+    api.users
+      .list({
         search: q || undefined,
         role: role || undefined,
         two_factor: twoFa === '' ? undefined : twoFa === 'true',
         page,
         page_size: PAGE_SIZE,
-      });
-      setRows(result.items);
-      setTotal(result.total);
-      setTotalPages(result.total_pages);
-    } catch (err) {
-      setError(errorText(err));
-      setRows([]);
-      setTotal(0);
-      setTotalPages(0);
-    } finally {
-      setLoading(false);
-    }
-  }, [q, role, twoFa, page]);
+      })
+      .then(
+        (result) => {
+          if (ignore) return;
+          setRows(result.items);
+          setTotal(result.total);
+          setTotalPages(result.total_pages);
+          setLoadedKey(requestKey);
+        },
+        (err: unknown) => {
+          if (ignore) return;
+          setError(errorText(err));
+          setRows([]);
+          setTotal(0);
+          setTotalPages(0);
+          setLoadedKey(requestKey);
+        }
+      );
+    return () => {
+      ignore = true;
+    };
+  }, [requestKey, q, role, twoFa, page, reloadCount]);
 
-  useEffect(() => {
-    void load();
-  }, [load]);
-
-  // Filter changes always return to the first page of results.
-  useEffect(() => {
-    setPage(1);
-  }, [q, role, twoFa]);
-
-  const reset = () => {
-    setQ('');
-    setRole('');
-    setTwoFa('');
+  // Every change that loads a new list clears the previous error, and filter
+  // changes always return to the first page of results.
+  const reload = () => {
+    setError('');
+    setReloadCount((count) => count + 1);
   };
+
+  const changePage = (next: number) => {
+    setError('');
+    setPage(next);
+  };
+
+  const changeFilters = (next: { q?: string; role?: string; twoFa?: string }) => {
+    setError('');
+    if (next.q !== undefined) setQ(next.q);
+    if (next.role !== undefined) setRole(next.role);
+    if (next.twoFa !== undefined) setTwoFa(next.twoFa);
+    setPage(1);
+  };
+
+  const reset = () => changeFilters({ q: '', role: '', twoFa: '' });
 
   const closeForm = () => {
     setEditing(null);
@@ -161,7 +185,7 @@ export function UsersRolesPage() {
         showToast(`Created ${draft.email}. They must set a new password at first sign-in.`);
       }
       closeForm();
-      await load();
+      reload();
     } catch (err) {
       setFormError(errorText(err));
     } finally {
@@ -174,7 +198,7 @@ export function UsersRolesPage() {
     try {
       const result = await action();
       showToast(result.message);
-      await load();
+      reload();
     } catch (err) {
       setError(`${label} failed. ${errorText(err)}`);
     }
@@ -231,14 +255,14 @@ export function UsersRolesPage() {
           label: 'Search users',
           value: q,
           placeholder: 'Name or email…',
-          onChange: setQ,
+          onChange: (value) => changeFilters({ q: value }),
         }}
         selects={[
           {
             id: 'users-role',
             label: 'Role',
             value: role,
-            onChange: setRole,
+            onChange: (value) => changeFilters({ role: value }),
             allLabel: 'All roles',
             options: ROLES.map((r) => ({ value: r, label: r })),
           },
@@ -246,7 +270,7 @@ export function UsersRolesPage() {
             id: 'users-2fa',
             label: '2FA',
             value: twoFa,
-            onChange: setTwoFa,
+            onChange: (value) => changeFilters({ twoFa: value }),
             allLabel: 'Any',
             options: [
               { value: 'true', label: 'Enabled' },
@@ -528,7 +552,7 @@ export function UsersRolesPage() {
       <Pagination
         page={page}
         totalPages={totalPages}
-        onChange={setPage}
+        onChange={changePage}
         from={from}
         to={to}
         total={total}
