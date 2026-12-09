@@ -4,7 +4,8 @@
  * Publishing · Publish & Rollback · Backups.
  */
 
-import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import { EmptyRow, FilterBar, PanelCard, StatusPill } from '../../components/admin/AdminUI';
 import {
   CmsStatusPill,
@@ -15,6 +16,11 @@ import { confirmToast, showToast } from '../../components/admin/Toast';
 import { useAuth } from '../../hooks/useAuth';
 import { formatEuropeanDate } from '../../lib/dates';
 import { jobSectionsFor } from '../../data/jobSections';
+import {
+  draftPreviewHref,
+  fetchWorkflowItems,
+  prioritizePreviewItem,
+} from '../../lib/workflowQueue.mjs';
 import {
   api,
   assetUrl,
@@ -48,7 +54,21 @@ const modules = {
 /* ------------------------------------------------------- Draft & preview */
 
 export function DraftPreviewPage() {
-  const [type, setType] = useState<EntityType>('news');
+  const [searchParams] = useSearchParams();
+  const requestedType = searchParams.get('type');
+  const requestedId = searchParams.get('id');
+  const initialType: EntityType =
+    requestedType === 'news' || requestedType === 'jobs' || requestedType === 'projects'
+      ? requestedType
+      : 'news';
+  const previewTarget = useRef(
+    requestedId &&
+      requestedType === initialType &&
+      (requestedType === 'news' || requestedType === 'jobs' || requestedType === 'projects')
+      ? { type: initialType, id: requestedId }
+      : null
+  );
+  const [type, setType] = useState<EntityType>(initialType);
   const [items, setItems] = useState<CmsEnvelope[]>([]);
   const [selectedId, setSelectedId] = useState('');
   const [loading, setLoading] = useState(true);
@@ -58,17 +78,27 @@ export function DraftPreviewPage() {
     let cancelled = false;
     setLoading(true);
     setError('');
-    modules[type]
-      .list({ page_size: 100 })
-      .then((result) => {
+    const target = previewTarget.current?.type === type ? previewTarget.current : null;
+    Promise.all([
+      modules[type].list({ page_size: 100 }),
+      target ? modules[type].get(target.id) : Promise.resolve(null),
+    ])
+      .then(([result, requestedItem]) => {
         if (cancelled) return;
         const drafts = result.items.filter((i) => i.cms_status !== 'published');
-        setItems(drafts.length ? drafts : result.items);
-        setSelectedId((current) =>
-          current && result.items.some((i) => i.id === current)
-            ? current
-            : (drafts[0] ?? result.items[0])?.id ?? ''
-        );
+        const visibleItems = drafts.length ? drafts : result.items;
+        if (requestedItem) {
+          setItems(prioritizePreviewItem(visibleItems, requestedItem));
+          setSelectedId(requestedItem.id);
+          previewTarget.current = null;
+        } else {
+          setItems(visibleItems);
+          setSelectedId((current) =>
+            current && result.items.some((i) => i.id === current)
+              ? current
+              : (drafts[0] ?? result.items[0])?.id ?? ''
+          );
+        }
       })
       .catch((err: unknown) => {
         if (!cancelled) setError(errorText(err));
@@ -219,10 +249,25 @@ function ProjectPreview({ item }: { item: ProjectItem }) {
 /* ----------------------------------------------------- Approval workflow */
 
 type QueueItem = CmsEnvelope & { title?: string; entity_type: EntityType };
+type WorkflowItem = CmsEnvelope & { title?: string };
+
+function listWorkflowItems(
+  type: EntityType,
+  params: Record<string, unknown>
+): Promise<{ items: WorkflowItem[]; total_pages: number }> {
+  switch (type) {
+    case 'news':
+      return api.news.list(params);
+    case 'jobs':
+      return api.jobs.list(params);
+    case 'projects':
+      return api.projects.list(params);
+  }
+}
 
 export function WorkflowPage() {
   const { can } = useAuth();
-  const [stage, setStage] = useState('in_review');
+  const [stage, setStage] = useState('active');
   const [rows, setRows] = useState<QueueItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -235,11 +280,9 @@ export function WorkflowPage() {
     setError('');
     Promise.all(
       (Object.keys(modules) as EntityType[]).map((t) =>
-        modules[t]
-          .list({ cms_status: stage || undefined, page_size: 100 })
-          .then((result) =>
-            result.items.map((i) => ({ ...i, entity_type: t }) as QueueItem)
-          )
+        fetchWorkflowItems((params) => listWorkflowItems(t, params), stage).then((items) =>
+          items.map((i) => ({ ...i, entity_type: t }) as QueueItem)
+        )
       )
     )
       .then((lists) => {
@@ -313,6 +356,7 @@ export function WorkflowPage() {
             onChange: setStage,
             allLabel: 'All stages',
             options: [
+              { value: 'active', label: 'Active Workflow' },
               { value: 'draft', label: 'Draft' },
               { value: 'in_review', label: 'In review' },
               { value: 'approved', label: 'Approved' },
@@ -321,7 +365,7 @@ export function WorkflowPage() {
         ]}
         resultCount={rows.length}
         totalCount={rows.length}
-        onReset={() => setStage('in_review')}
+        onReset={() => setStage('active')}
       />
 
       <div className="admin-table-wrap">
@@ -360,6 +404,12 @@ export function WorkflowPage() {
                   <td>{row.updated_by ?? '—'}</td>
                   <td>
                     <div className="row-actions">
+                      <Link
+                        className="row-action"
+                        to={draftPreviewHref(row.entity_type, row.id)}
+                      >
+                        Preview
+                      </Link>
                       {row.cms_status === 'in_review' && can('workflow:approve') && (
                         <>
                           <button type="button" className="row-action" onClick={() => void act(row, 'approve')}>
