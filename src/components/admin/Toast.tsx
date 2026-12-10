@@ -12,6 +12,8 @@ type ToastEntry = {
   kind: ToastKind;
   message: string;
   resolve?: (ok: boolean) => void;
+  /** Wording of the confirm button; "Delete" unless the caller says otherwise. */
+  confirmLabel?: string;
 };
 
 type Listener = (entries: ToastEntry[]) => void;
@@ -44,9 +46,9 @@ export function showToast(message: string, kind: 'success' | 'error' = 'success'
 }
 
 /** Confirm via an in-app toast instead of window.confirm. */
-export function confirmToast(message: string): Promise<boolean> {
+export function confirmToast(message: string, confirmLabel = 'Delete'): Promise<boolean> {
   return new Promise((resolve) => {
-    push({ kind: 'confirm', message, resolve });
+    push({ kind: 'confirm', message, resolve, confirmLabel });
   });
 }
 
@@ -91,7 +93,7 @@ export function ToastHost() {
                 className="btn btn--primary"
                 onClick={() => answer(item, true)}
               >
-                Delete
+                {item.confirmLabel ?? 'Delete'}
               </button>
             </div>
           ) : (

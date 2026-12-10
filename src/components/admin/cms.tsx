@@ -296,7 +296,8 @@ export function WorkflowActions<T extends CmsEnvelope>({
         disabled={busy}
         onClick={() => {
           void confirmToast(
-            'Discard the pending changes? The published version is not affected.'
+            'Discard the pending changes? The published version is not affected.',
+            'Discard'
           ).then((ok) => {
             if (ok) {
               void run(
