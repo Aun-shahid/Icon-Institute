@@ -4,6 +4,7 @@ import { Pagination } from '../../components/Pagination';
 import {
   CMS_STATUS_OPTIONS,
   CmsStatusPill,
+  PendingChangesPill,
   EXPERTISE_LABELS,
   FileField,
   ImageField,
@@ -21,6 +22,12 @@ import { FormSection, Modal, Wide } from '../../components/admin/Modal';
 import { confirmToast, showToast } from '../../components/admin/Toast';
 import { useAuth } from '../../hooks/useAuth';
 import { api, type ProjectItem } from '../../lib/api';
+import {
+  pendingEditNotice,
+  savedMessage,
+  workingCopy,
+  workingVersion,
+} from '../../lib/pendingRevision.mjs';
 
 const PAGE_SIZE = 10;
 
@@ -114,8 +121,11 @@ export function ProjectsManagerPage() {
     setFormError('');
   };
 
-  const openEdit = (item: ProjectItem) => {
-    setEditing(item);
+  const openEdit = (stored: ProjectItem) => {
+    // A published item is edited through its pending changes: the form shows
+    // them (if any) and saving never touches the live version.
+    const item = workingCopy(stored);
+    setEditing(stored);
     setCreating(false);
     setDraft({
       title: item.title,
@@ -194,8 +204,8 @@ export function ProjectsManagerPage() {
     };
     try {
       if (editing) {
-        await api.projects.update(editing.id, payload);
-        showToast(`Saved “${draft.title}”.`);
+        await api.projects.update(editing.id, payload, workingVersion(editing));
+        showToast(savedMessage(editing, draft.title));
       } else {
         await api.projects.create(payload);
         showToast(`Created draft project “${draft.title}”.`);
@@ -323,7 +333,14 @@ export function ProjectsManagerPage() {
               ? editing.title
               : 'Facts entered here appear beside icons on the project page.'
           }
-          badge={editing && <CmsStatusPill status={editing.cms_status} />}
+          badge={
+            editing && (
+              <>
+                <CmsStatusPill status={editing.cms_status} />
+                <PendingChangesPill item={editing} />
+              </>
+            )
+          }
           onClose={closeForm}
           onSubmit={submit}
           busy={saving}
@@ -346,6 +363,11 @@ export function ProjectsManagerPage() {
             </>
           }
         >
+          {editing && pendingEditNotice(editing) && (
+            <p className="admin-banner admin-banner--warning" role="note">
+              {pendingEditNotice(editing)}
+            </p>
+          )}
           <fieldset className="cms-fieldset" disabled={saving}>
             <FormSection title="Heading">
               <Wide>
@@ -588,6 +610,7 @@ export function ProjectsManagerPage() {
                   <td>{VOLUME_LABELS[item.volume] ?? item.volume}</td>
                   <td>
                     <CmsStatusPill status={item.cms_status} />
+                    <PendingChangesPill item={item} />
                   </td>
                   <td>
                     <div className="row-actions">

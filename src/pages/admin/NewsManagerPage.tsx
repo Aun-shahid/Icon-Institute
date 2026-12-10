@@ -8,6 +8,7 @@ import { Pagination } from '../../components/Pagination';
 import {
   CMS_STATUS_OPTIONS,
   CmsStatusPill,
+  PendingChangesPill,
   FileField,
   ImageField,
   MediaPickerDialog,
@@ -22,6 +23,12 @@ import { FormSection, Modal, Wide } from '../../components/admin/Modal';
 import { confirmToast, showToast } from '../../components/admin/Toast';
 import { useAuth } from '../../hooks/useAuth';
 import { api, assetUrl, type MediaItem, type NewsItem, type NewsMediaRef } from '../../lib/api';
+import {
+  pendingEditNotice,
+  savedMessage,
+  workingCopy,
+  workingVersion,
+} from '../../lib/pendingRevision.mjs';
 
 const PAGE_SIZE = 10;
 
@@ -198,8 +205,11 @@ export function NewsManagerPage() {
     setFormError('');
   };
 
-  const openEdit = (item: NewsItem) => {
-    setEditing(item);
+  const openEdit = (stored: NewsItem) => {
+    // A published item is edited through its pending changes: the form shows
+    // them (if any) and saving never touches the live version.
+    const item = workingCopy(stored);
+    setEditing(stored);
     setCreating(false);
     setDraft({
       title: item.title,
@@ -298,8 +308,8 @@ export function NewsManagerPage() {
     };
     try {
       if (editing) {
-        await api.news.update(editing.id, payload);
-        showToast(`Saved “${draft.title}”.`);
+        await api.news.update(editing.id, payload, workingVersion(editing));
+        showToast(savedMessage(editing, draft.title));
       } else {
         await api.news.create(payload);
         showToast(`Created draft “${draft.title}”. Submit it for review when ready.`);
@@ -386,7 +396,14 @@ export function NewsManagerPage() {
         <Modal
           title={editing ? 'Edit news article' : 'New news article'}
           subtitle={editing ? editing.title : 'Saved as a draft — nothing appears on the website until it is published.'}
-          badge={editing && <CmsStatusPill status={editing.cms_status} />}
+          badge={
+            editing && (
+              <>
+                <CmsStatusPill status={editing.cms_status} />
+                <PendingChangesPill item={editing} />
+              </>
+            )
+          }
           onClose={closeForm}
           onSubmit={submit}
           busy={saving}
@@ -408,6 +425,11 @@ export function NewsManagerPage() {
             </>
           }
         >
+          {editing && pendingEditNotice(editing) && (
+            <p className="admin-banner admin-banner--warning" role="note">
+              {pendingEditNotice(editing)}
+            </p>
+          )}
           <fieldset className="cms-fieldset" disabled={saving}>
             <FormSection title="Article">
               <Wide>
@@ -654,6 +676,7 @@ export function NewsManagerPage() {
                   </td>
                   <td>
                     <CmsStatusPill status={item.cms_status} />
+                    <PendingChangesPill item={item} />
                   </td>
                   <td className="admin-table__num">v{item.version}</td>
                   <td>

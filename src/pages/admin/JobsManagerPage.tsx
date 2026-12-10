@@ -4,6 +4,7 @@ import { Pagination } from '../../components/Pagination';
 import {
   CMS_STATUS_OPTIONS,
   CmsStatusPill,
+  PendingChangesPill,
   ScheduleDialog,
   VersionsDialog,
   WorkflowActions,
@@ -21,6 +22,12 @@ import { classicJobSections } from '../../data/jobSections';
 import { confirmToast, showToast } from '../../components/admin/Toast';
 import { useAuth } from '../../hooks/useAuth';
 import { formatEuropeanDate, formatEuropeanDateTime } from '../../lib/dates';
+import {
+  pendingEditNotice,
+  savedMessage,
+  workingCopy,
+  workingVersion,
+} from '../../lib/pendingRevision.mjs';
 import {
   api,
   authorizedDownload,
@@ -371,8 +378,11 @@ export function JobsManagerPage() {
     setFormError('');
   };
 
-  const openEdit = (item: JobItem) => {
-    setEditing(item);
+  const openEdit = (stored: JobItem) => {
+    // A published item is edited through its pending changes: the form shows
+    // them (if any) and saving never touches the live version.
+    const item = workingCopy(stored);
+    setEditing(stored);
     setCreating(false);
     setDraft({
       title: item.title,
@@ -423,8 +433,8 @@ export function JobsManagerPage() {
     };
     try {
       if (editing) {
-        await api.jobs.update(editing.id, payload);
-        showToast(`Saved “${draft.title}”.`);
+        await api.jobs.update(editing.id, payload, workingVersion(editing));
+        showToast(savedMessage(editing, draft.title));
       } else {
         await api.jobs.create(payload);
         showToast(`Created draft job ad “${draft.title}”.`);
@@ -542,7 +552,14 @@ export function JobsManagerPage() {
               ? editing.title
               : 'Every field marked * is needed for the site to render the ad.'
           }
-          badge={editing && <CmsStatusPill status={editing.cms_status} />}
+          badge={
+            editing && (
+              <>
+                <CmsStatusPill status={editing.cms_status} />
+                <PendingChangesPill item={editing} />
+              </>
+            )
+          }
           onClose={closeForm}
           onSubmit={submit}
           busy={saving}
@@ -565,6 +582,11 @@ export function JobsManagerPage() {
             </>
           }
         >
+          {editing && pendingEditNotice(editing) && (
+            <p className="admin-banner admin-banner--warning" role="note">
+              {pendingEditNotice(editing)}
+            </p>
+          )}
           <fieldset className="cms-fieldset" disabled={saving}>
             <FormSection title="The role">
               <label>
@@ -714,6 +736,7 @@ export function JobsManagerPage() {
                   </td>
                   <td>
                     <CmsStatusPill status={item.cms_status} />
+                    <PendingChangesPill item={item} />
                   </td>
                   <td>
                     <div className="row-actions">

@@ -17,6 +17,8 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { EmptyRow, FilterBar, PanelCard, StatusPill } from '../../components/admin/AdminUI';
 import {
   CmsStatusPill,
+  PendingChangesPill,
+  STATUS_LABEL,
   errorText,
   formatWhen,
 } from '../../components/admin/cms';
@@ -25,6 +27,13 @@ import { useAuth } from '../../hooks/useAuth';
 import { formatEuropeanDate } from '../../lib/dates';
 import { jobSectionsFor } from '../../data/jobSections';
 import { draftPreviewItems } from '../../lib/draftPreview.mjs';
+import {
+  canPublishPendingChanges,
+  canReviewPendingChanges,
+  pendingRevisionOf,
+  workflowStage,
+  workingCopy,
+} from '../../lib/pendingRevision.mjs';
 import {
   draftPreviewHref,
   fetchWorkflowItems,
@@ -73,6 +82,8 @@ export function DraftPreviewPage() {
   const [retryCount, setRetryCount] = useState(0);
   const [items, setItems] = useState<CmsEnvelope[]>([]);
   const [selectedId, setSelectedId] = useState('');
+  // Id of the item whose published version is shown instead of its pending changes.
+  const [liveViewId, setLiveViewId] = useState('');
   const [error, setError] = useState('');
   const requestKey = JSON.stringify([type, previewId, retryCount]);
   const [loadedKey, setLoadedKey] = useState('');
@@ -82,11 +93,22 @@ export function DraftPreviewPage() {
     void Promise.allSettled([
       modules[type].list({ page_size: 100 }),
       previewId ? modules[type].get(previewId) : Promise.resolve(null),
+      // Published items with pending changes may sit beyond the first page.
+      modules[type].list({ pending_status: 'any', page_size: 100 }),
     ])
-      .then(([listResult, requestedResult]) => {
+      .then(([listResult, requestedResult, pendingResult]) => {
         if (cancelled) return;
-        const listedItems: CmsEnvelope[] =
+        const firstPage: CmsEnvelope[] =
           listResult.status === 'fulfilled' ? listResult.value.items : [];
+        const withPendingChanges: CmsEnvelope[] =
+          pendingResult.status === 'fulfilled'
+            ? pendingResult.value.items.filter((item) => pendingRevisionOf(item))
+            : [];
+        const listedIds = new Set(firstPage.map((item) => item.id));
+        const listedItems: CmsEnvelope[] = [
+          ...firstPage,
+          ...withPendingChanges.filter((item) => !listedIds.has(item.id)),
+        ];
         const requestedItem: CmsEnvelope | null =
           requestedResult.status === 'fulfilled' ? requestedResult.value : null;
         const visibleItems = draftPreviewItems(listedItems, requestedItem);
@@ -122,6 +144,10 @@ export function DraftPreviewPage() {
   const currentError = isCurrentRequest ? error : '';
   const isLoading = !isCurrentRequest;
   const selected = currentItems.find((i) => i.id === selectedId);
+  // Pending changes are previewed by default; the published version on request.
+  const selectedPending = selected ? pendingRevisionOf(selected) : null;
+  const showingPending = Boolean(selected && selectedPending && liveViewId !== selected.id);
+  const shown = selected && showingPending ? workingCopy(selected) : selected;
 
   const changeType = (nextType: string) => {
     if (nextType !== 'news' && nextType !== 'jobs' && nextType !== 'projects') return;
@@ -142,7 +168,9 @@ export function DraftPreviewPage() {
       <h1>Draft mode &amp; preview</h1>
       <p className="admin-banner">
         See how an unpublished item will look before it goes live. Only
-        published content ever reaches the public website.
+        published content ever reaches the public website. Changes to an
+        item that is already published are listed here as pending changes
+        until they are approved and published.
       </p>
 
       {currentError && (
@@ -181,6 +209,9 @@ export function DraftPreviewPage() {
               return (
                 <option key={i.id} value={i.id}>
                   {typeof title === 'string' && title.trim() ? title : i.slug} — {i.cms_status}
+                  {pendingRevisionOf(i)
+                    ? ` (pending changes: ${STATUS_LABEL[pendingRevisionOf(i)!.status]})`
+                    : ''}
                 </option>
               );
             })}
@@ -195,19 +226,34 @@ export function DraftPreviewPage() {
         </p>
       )}
 
-      {selected && (
+      {selected && shown && (
         <div className="admin-preview-frame">
+          {selectedPending && (
+            <p className="admin-banner admin-banner--warning" role="status">
+              {showingPending
+                ? `You are looking at pending changes (${STATUS_LABEL[selectedPending.status]}). They are not public: the website still shows the published version.`
+                : 'You are looking at the published version — this is what the website shows now. This item also has pending changes.'}{' '}
+              <button
+                type="button"
+                className="row-action"
+                onClick={() => setLiveViewId(showingPending ? selected.id : '')}
+              >
+                {showingPending ? 'Show published version' : 'Show pending changes'}
+              </button>
+            </p>
+          )}
           <p className="admin-badge">
-            Preview · <CmsStatusPill status={selected.cms_status} /> · v{selected.version}
-            {selected.updated_by ? ` · last edited by ${selected.updated_by}` : ''}
+            Preview · <CmsStatusPill status={selected.cms_status} />
+            {showingPending && <PendingChangesPill item={selected} />} · v{shown.version}
+            {shown.updated_by ? ` · last edited by ${shown.updated_by}` : ''}
           </p>
           <PreviewErrorBoundary
-            key={`${type}:${selected.id}:${retryCount}`}
+            key={`${type}:${selected.id}:${showingPending ? 'pending' : 'live'}:${retryCount}`}
             onRetry={() => setRetryCount((count) => count + 1)}
           >
-            {type === 'news' && <NewsPreview item={selected as NewsItem} />}
-            {type === 'jobs' && <JobPreview item={selected as JobItem} />}
-            {type === 'projects' && <ProjectPreview item={selected as ProjectItem} />}
+            {type === 'news' && <NewsPreview item={shown as NewsItem} />}
+            {type === 'jobs' && <JobPreview item={shown as JobItem} />}
+            {type === 'projects' && <ProjectPreview item={shown as ProjectItem} />}
           </PreviewErrorBoundary>
         </div>
       )}
@@ -381,7 +427,8 @@ export function WorkflowPage() {
             .flat()
             .sort(
               (a, b) =>
-                new Date(b.updated_at ?? 0).valueOf() - new Date(a.updated_at ?? 0).valueOf()
+                new Date(workingCopy(b).updated_at ?? 0).valueOf() -
+                new Date(workingCopy(a).updated_at ?? 0).valueOf()
             )
         );
       })
@@ -399,7 +446,22 @@ export function WorkflowPage() {
   const act = async (row: QueueItem, action: 'approve' | 'publish' | 'changes') => {
     const module = modules[row.entity_type];
     try {
-      if (action === 'approve') {
+      if (canReviewPendingChanges(row)) {
+        // Changes to a live item: only "publish" alters the website.
+        const title = workingCopy(row).title ?? row.slug;
+        if (action === 'approve') {
+          await module.approvePending(row.id);
+          setNotice(`Approved the changes to “${title}”. They go live when published.`);
+        } else if (action === 'publish') {
+          await module.publishPending(row.id);
+          setNotice(`Published the changes to “${title}” — the new version is live.`);
+        } else {
+          const note = window.prompt('What should the editor change?');
+          if (!note) return;
+          await module.requestPendingChanges(row.id, note);
+          setNotice(`Sent the changes to “${title}” back to draft. The published version stays live.`);
+        }
+      } else if (action === 'approve') {
         await module.approve(row.id);
         setNotice(`Approved “${row.title ?? row.slug}”.`);
       } else if (action === 'publish') {
@@ -422,7 +484,10 @@ export function WorkflowPage() {
       <h1>Approval workflow</h1>
       <p className="admin-banner">
         Editors submit drafts; Publishers and Administrators approve and
-        publish. Every decision lands in the audit log.
+        publish. Every decision lands in the audit log. Changes to an item
+        that is already published appear here as “Changes” — the published
+        version stays live until those changes are approved and then
+        published. Changes cannot be published before they are approved.
       </p>
 
       {notice && (
@@ -477,20 +542,29 @@ export function WorkflowPage() {
                 Nothing waiting in this stage — all clear.
               </EmptyRow>
             ) : (
-              rows.map((row) => (
+              rows.map((row) => {
+                // For a live item with pending changes, the row describes the changes.
+                const changes = canReviewPendingChanges(row);
+                const view = workingCopy(row);
+                const stage = workflowStage(row);
+                return (
                 <tr key={`${row.entity_type}-${row.id}`}>
                   <td>
-                    {row.title ?? row.slug}
-                    {row.review_note && (
-                      <span className="field-hint"> · note: {row.review_note}</span>
+                    {view.title ?? row.slug}
+                    {changes && view.title !== row.title && (
+                      <span className="field-hint"> · published as “{row.title ?? row.slug}”</span>
+                    )}
+                    {view.review_note && (
+                      <span className="field-hint"> · note: {view.review_note}</span>
                     )}
                   </td>
                   <td>{TYPE_LABEL[row.entity_type]}</td>
                   <td>
                     <CmsStatusPill status={row.cms_status} />
+                    <PendingChangesPill item={row} />
                   </td>
-                  <td className="admin-table__num">{formatWhen(row.updated_at)}</td>
-                  <td>{row.updated_by ?? '—'}</td>
+                  <td className="admin-table__num">{formatWhen(view.updated_at)}</td>
+                  <td>{view.updated_by ?? '—'}</td>
                   <td>
                     <div className="row-actions">
                       <Link
@@ -499,26 +573,31 @@ export function WorkflowPage() {
                       >
                         Preview
                       </Link>
-                      {row.cms_status === 'in_review' && can('workflow:approve') && (
+                      {stage === 'in_review' && can('workflow:approve') && (
                         <>
                           <button type="button" className="row-action" onClick={() => void act(row, 'approve')}>
-                            Approve
+                            {changes ? 'Approve changes' : 'Approve'}
                           </button>
                           <button type="button" className="row-action" onClick={() => void act(row, 'changes')}>
                             Request changes
                           </button>
                         </>
                       )}
-                      {(row.cms_status === 'approved' || row.cms_status === 'in_review') &&
+                      {/* New items keep their rule (publish from In review or Approved);
+                          changes to a live item can be published only once Approved. */}
+                      {(changes
+                        ? canPublishPendingChanges(row)
+                        : stage === 'approved' || stage === 'in_review') &&
                         can('publish:run') && (
                           <button type="button" className="row-action" onClick={() => void act(row, 'publish')}>
-                            Publish
+                            {changes ? 'Publish changes' : 'Publish'}
                           </button>
                         )}
                     </div>
                   </td>
                 </tr>
-              ))
+                );
+              })
             )}
           </tbody>
         </table>
@@ -560,7 +639,8 @@ export function VersionHistoryPage() {
       <p className="admin-banner">
         Every save of every item is kept as a numbered version. Restore any
         version from the item's “Versions” button in its manager — restoring
-        never silently changes what is live.
+        never changes what is live: for a published item the restored content
+        becomes pending changes that must be approved and published.
       </p>
 
       {error && (
@@ -731,6 +811,14 @@ export function ScheduledPage() {
                   <td>{TYPE_LABEL[row.entity_type]}</td>
                   <td>
                     <CmsStatusPill status={row.cms_status} />
+                    {row.pending_status && (
+                      <span
+                        className="status-pill status-pill--pending-changes"
+                        title="The publish time applies to the pending changes. They go live then only if they have been approved."
+                      >
+                        Changes: {STATUS_LABEL[row.pending_status]}
+                      </span>
+                    )}
                   </td>
                   <td className="admin-table__num">{formatWhen(row.schedule_publish_at)}</td>
                   <td className="admin-table__num">{formatWhen(row.schedule_archive_at)}</td>

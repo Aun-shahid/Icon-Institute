@@ -107,6 +107,26 @@ export type SessionInfo = {
 
 export type CmsStatus = 'draft' | 'in_review' | 'approved' | 'published' | 'archived';
 
+/**
+ * Proposed changes to an item that is already published. The item's own
+ * fields stay the live version until this revision is published.
+ */
+export type PendingRevision = {
+  status: 'draft' | 'in_review' | 'approved';
+  version: number;
+  base_version: number | null;
+  /** The full proposed content (same fields as the item itself). */
+  data: Record<string, unknown>;
+  review_note: string | null;
+  schedule_publish_at: string | null;
+  created_by: string | null;
+  created_at: string | null;
+  updated_by: string | null;
+  updated_at: string | null;
+  submitted_by: string | null;
+  approved_by: string | null;
+};
+
 export type CmsEnvelope = {
   id: string;
   slug: string;
@@ -122,6 +142,8 @@ export type CmsEnvelope = {
   submitted_by: string | null;
   approved_by: string | null;
   published_at: string | null;
+  /** Present only while a published item has changes waiting to go live. */
+  pending_revision?: PendingRevision | null;
 };
 
 export type NewsMediaRef = {
@@ -268,6 +290,8 @@ export type ScheduledRow = {
   id: string;
   title: string;
   cms_status: CmsStatus;
+  /** Set when the publish time belongs to pending changes of a live item. */
+  pending_status?: PendingRevision['status'] | null;
   schedule_publish_at: string | null;
   schedule_archive_at: string | null;
 };
@@ -789,8 +813,16 @@ function contentModule<T extends CmsEnvelope>(base: string) {
     get: (id: string) => send<T>(`/${base}/${id}`),
     create: (data: Record<string, unknown>) =>
       send<T>(`/${base}`, { method: 'POST', body: data }),
-    update: (id: string, data: Record<string, unknown>) =>
-      send<T>(`/${base}/${id}`, { method: 'PATCH', body: data }),
+    /**
+     * Saving a published item stores pending changes; the live version is
+     * untouched. `expectedVersion` (the version the form was opened with)
+     * makes the API refuse the save if someone changed the item since.
+     */
+    update: (id: string, data: Record<string, unknown>, expectedVersion?: number) =>
+      send<T>(`/${base}/${id}${query({ expected_version: expectedVersion })}`, {
+        method: 'PATCH',
+        body: data,
+      }),
     remove: (id: string) =>
       send<{ message: string }>(`/${base}/${id}`, { method: 'DELETE' }),
 
@@ -802,6 +834,17 @@ function contentModule<T extends CmsEnvelope>(base: string) {
       send<T>(`/${base}/${id}/request-changes`, { method: 'POST', body: { note } }),
     publishItem: (id: string) => send<T>(`/${base}/${id}/publish`, { method: 'POST', body: {} }),
     archive: (id: string) => send<T>(`/${base}/${id}/archive`, { method: 'POST', body: {} }),
+
+    /* Pending changes to a published item — reviewed like a new item. */
+    submitPending: (id: string) =>
+      send<T>(`/${base}/${id}/pending/submit`, { method: 'POST', body: {} }),
+    approvePending: (id: string) =>
+      send<T>(`/${base}/${id}/pending/approve`, { method: 'POST', body: {} }),
+    requestPendingChanges: (id: string, note: string) =>
+      send<T>(`/${base}/${id}/pending/request-changes`, { method: 'POST', body: { note } }),
+    publishPending: (id: string) =>
+      send<T>(`/${base}/${id}/pending/publish`, { method: 'POST', body: {} }),
+    discardPending: (id: string) => send<T>(`/${base}/${id}/pending`, { method: 'DELETE' }),
 
     schedule: (id: string, publishAt: string | null, archiveAt: string | null) =>
       send<T>(`/${base}/${id}/schedule`, {

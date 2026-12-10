@@ -1,5 +1,8 @@
 export function draftPreviewItems(items, requestedItem = null) {
-  const nonPublishedItems = items.filter((item) => item.cms_status !== 'published');
+  // A published item with pending changes has something unpublished to preview.
+  const nonPublishedItems = items.filter(
+    (item) => item.cms_status !== 'published' || Boolean(item.pending_revision)
+  );
   const visibleItems = nonPublishedItems.length ? nonPublishedItems : items;
 
   return requestedItem

@@ -1,13 +1,28 @@
 const ACTIVE_STATUSES = ['draft', 'in_review', 'approved'];
 const PAGE_SIZE = 100;
 
+/**
+ * Published items whose pending changes are in the requested stage. They keep
+ * the status "published", so the status filter alone would miss them.
+ * "All stages" is unfiltered and already contains them.
+ */
+function pendingFilterFor(stage) {
+  if (stage === 'active') return 'any';
+  return ACTIVE_STATUSES.includes(stage) ? stage : null;
+}
+
 export async function fetchWorkflowItems(list, stage) {
   const statuses = stage === 'active' ? ACTIVE_STATUSES : [stage || undefined];
+  const pendingStatus = pendingFilterFor(stage);
+  const filters = [
+    ...statuses.map((status) => (status ? { cms_status: status } : {})),
+    ...(pendingStatus ? [{ pending_status: pendingStatus }] : []),
+  ];
 
   const results = await Promise.all(
-    statuses.map(async (status) => {
+    filters.map(async (filter) => {
       const paramsForPage = (page) => ({
-        ...(status ? { cms_status: status } : {}),
+        ...filter,
         page,
         page_size: PAGE_SIZE,
       });
@@ -18,7 +33,12 @@ export async function fetchWorkflowItems(list, stage) {
           (_, index) => list(paramsForPage(index + 2))
         )
       );
-      return [firstPage, ...remainingPages].flatMap((page) => page.items);
+      const items = [firstPage, ...remainingPages].flatMap((page) => page.items);
+      // An API that does not know the pending filter yet ignores it and returns
+      // every item; only keep the ones that really carry pending changes.
+      return filter.pending_status
+        ? items.filter((item) => Boolean(item?.pending_revision))
+        : items;
     })
   );
 

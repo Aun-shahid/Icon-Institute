@@ -17,6 +17,23 @@ test('normal preview lists keep non-published items, including Archived', () => 
   );
 });
 
+test('a Published item with pending changes is listed, a plain Published item is not', () => {
+  const items = [
+    { id: 'draft', cms_status: 'draft' },
+    { id: 'published', cms_status: 'published' },
+    {
+      id: 'published-with-changes',
+      cms_status: 'published',
+      pending_revision: { status: 'in_review', version: 4, data: { title: 'New title' } },
+    },
+  ];
+
+  assert.deepEqual(
+    draftPreviewItems(items).map((item) => item.id),
+    ['draft', 'published-with-changes']
+  );
+});
+
 test('normal preview lists fall back to Published only when no other status exists', () => {
   const items = [{ id: 'published', cms_status: 'published' }];
 

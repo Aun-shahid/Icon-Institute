@@ -22,7 +22,14 @@ import {
   type VersionEntry,
 } from '../../lib/api';
 import { useAuth } from '../../hooks/useAuth';
+import {
+  canPublishPendingChanges,
+  canReviewPendingChanges,
+  pendingRevisionOf,
+  workingVersion,
+} from '../../lib/pendingRevision.mjs';
 import { StatusPill } from './AdminUI';
+import { confirmToast } from './Toast';
 
 /* --------------------------------------------------------------- helpers */
 
@@ -156,6 +163,11 @@ type ContentApi<T extends CmsEnvelope> = {
   requestChanges: (id: string, note: string) => Promise<T>;
   publishItem: (id: string) => Promise<T>;
   archive: (id: string) => Promise<T>;
+  submitPending: (id: string) => Promise<T>;
+  approvePending: (id: string) => Promise<T>;
+  requestPendingChanges: (id: string, note: string) => Promise<T>;
+  publishPending: (id: string) => Promise<T>;
+  discardPending: (id: string) => Promise<T>;
 };
 
 /**
@@ -193,6 +205,113 @@ export function WorkflowActions<T extends CmsEnvelope>({
 
   const status = item.cms_status;
   const buttons: ReactNode[] = [];
+
+  // Pending changes to a live item are reviewed with the same steps and the
+  // same permissions as a new item. Only "Publish changes" alters the website.
+  const pending = pendingRevisionOf(item);
+  if (pending && canReviewPendingChanges(item)) {
+    if (pending.status === 'draft' && can('workflow:submit')) {
+      buttons.push(
+        <button
+          key="pending-submit"
+          type="button"
+          className="row-action"
+          disabled={busy}
+          onClick={() =>
+            void run(
+              'Submit changes',
+              () => module.submitPending(item.id),
+              'Changes submitted for review. The published version stays live.'
+            )
+          }
+        >
+          Submit changes
+        </button>
+      );
+    }
+    if (pending.status === 'in_review' && can('workflow:approve')) {
+      buttons.push(
+        <button
+          key="pending-approve"
+          type="button"
+          className="row-action"
+          disabled={busy}
+          onClick={() =>
+            void run(
+              'Approve changes',
+              () => module.approvePending(item.id),
+              'Changes approved. They go live when they are published.'
+            )
+          }
+        >
+          Approve changes
+        </button>,
+        <button
+          key="pending-changes"
+          type="button"
+          className="row-action"
+          disabled={busy}
+          onClick={() => {
+            const note = window.prompt('What should the editor change?');
+            if (note) {
+              void run(
+                'Request changes',
+                () => module.requestPendingChanges(item.id, note),
+                'Changes sent back to draft with your note.'
+              );
+            }
+          }}
+        >
+          Request changes
+        </button>
+      );
+    }
+    // Only approved changes can be published — also for Administrators.
+    if (canPublishPendingChanges(item) && can('publish:run')) {
+      buttons.push(
+        <button
+          key="pending-publish"
+          type="button"
+          className="row-action"
+          disabled={busy}
+          onClick={() =>
+            void run(
+              'Publish changes',
+              () => module.publishPending(item.id),
+              'Changes published — the new version is now live on the website.'
+            )
+          }
+        >
+          Publish changes
+        </button>
+      );
+    }
+  }
+  if (pending && can('content:write')) {
+    buttons.push(
+      <button
+        key="pending-discard"
+        type="button"
+        className="row-action row-action--danger"
+        disabled={busy}
+        onClick={() => {
+          void confirmToast(
+            'Discard the pending changes? The published version is not affected.'
+          ).then((ok) => {
+            if (ok) {
+              void run(
+                'Discard changes',
+                () => module.discardPending(item.id),
+                'Pending changes discarded. The published version is unchanged.'
+              );
+            }
+          });
+        }}
+      >
+        Discard changes
+      </button>
+    );
+  }
 
   if (status === 'draft' && can('workflow:submit')) {
     buttons.push(
@@ -289,7 +408,11 @@ export function ScheduleDialog<T extends CmsEnvelope>({
   onSaved: (updated: T, message: string) => void;
 }) {
   const toLocal = (iso: string | null) => (iso ? iso.slice(0, 16) : '');
-  const [publishAt, setPublishAt] = useState(toLocal(item.schedule_publish_at));
+  // For a live item with pending changes, "Publish at" schedules those changes.
+  const pending = pendingRevisionOf(item);
+  const [publishAt, setPublishAt] = useState(
+    toLocal(pending ? pending.schedule_publish_at : item.schedule_publish_at)
+  );
   const [archiveAt, setArchiveAt] = useState(toLocal(item.schedule_archive_at));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -320,6 +443,8 @@ export function ScheduleDialog<T extends CmsEnvelope>({
         <h2>Schedule</h2>
         <p className="admin-panel-card__sub">
           The scheduler checks once a minute, locally on this server.
+          {pending &&
+            ' This item is already published: “Publish at” applies to its pending changes, which go live at that time only if they have been approved.'}
         </p>
         <fieldset className="admin-form" disabled={busy}>
           <label>
@@ -412,7 +537,12 @@ export function VersionsDialog<T extends CmsEnvelope>({
     setError('');
     try {
       const updated = await module.restoreVersion(item.id, version);
-      onRestored(updated, `Restored version ${version}.`);
+      onRestored(
+        updated,
+        pendingRevisionOf(updated)
+          ? `Version ${version} restored as pending changes. The published version stays live until they are approved and published.`
+          : `Restored version ${version}.`
+      );
       onClose();
     } catch (err) {
       setError(errorText(err));
@@ -425,6 +555,13 @@ export function VersionsDialog<T extends CmsEnvelope>({
       <div className="admin-modal__card admin-modal__card--wide">
         <h2>Version history</h2>
         <p className="admin-panel-card__sub">{title}</p>
+        {(item.cms_status === 'published' || pendingRevisionOf(item)) && (
+          <p className="admin-banner">
+            This item is published. Restoring a version does not change the
+            website: the restored content is saved as pending changes that must
+            be approved and published.
+          </p>
+        )}
         {error && (
           <p className="admin-login__error" role="alert">
             {error}
@@ -459,9 +596,9 @@ export function VersionsDialog<T extends CmsEnvelope>({
                       <button
                         type="button"
                         className="row-action"
-                        disabled={busy || v.version === item.version || !can('version:restore')}
+                        disabled={busy || v.version === workingVersion(item) || !can('version:restore')}
                         title={
-                          v.version === item.version
+                          v.version === workingVersion(item)
                             ? 'This is the current version'
                             : !can('version:restore')
                               ? 'Your role cannot restore versions'
@@ -810,6 +947,29 @@ export function LinesEditor({
       />
       {hint && <span className="field-hint">{hint}</span>}
     </label>
+  );
+}
+
+/**
+ * Shown next to "Published" when the item has changes waiting to go live,
+ * with the stage those changes are in.
+ */
+export function PendingChangesPill({ item }: { item: CmsEnvelope }) {
+  const pending = pendingRevisionOf(item);
+  if (!pending) return null;
+  const paused = !canReviewPendingChanges(item);
+  return (
+    <span
+      className="status-pill status-pill--pending-changes"
+      title={
+        paused
+          ? 'This item has pending changes. They can be reviewed again once the item is published.'
+          : 'The published version is live. These changes are not public until they are approved and published.'
+      }
+    >
+      Changes: {STATUS_LABEL[pending.status]}
+      {paused ? ' (paused)' : ''}
+    </span>
   );
 }
 

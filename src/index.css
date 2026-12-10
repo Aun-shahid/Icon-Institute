@@ -4795,6 +4795,11 @@ a.site-footer__contact:hover .site-footer__icon {
   white-space: nowrap;
 }
 
+/* e.g. "Published" followed by "Changes: In review" */
+.status-pill + .status-pill {
+  margin-left: 0.35rem;
+}
+
 .status-pill--published,
 .status-pill--approved,
 .status-pill--open,
@@ -4806,6 +4811,7 @@ a.site-footer__contact:hover .site-footer__icon {
 
 .status-pill--draft,
 .status-pill--in-review,
+.status-pill--pending-changes,
 .status-pill--scheduled,
 .status-pill--scheduled-archive {
   background: #fff5e5;

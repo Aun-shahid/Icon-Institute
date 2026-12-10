@@ -1,5 +1,7 @@
 export type WorkflowListParams = {
   cms_status?: string;
+  /** Published items with pending changes: 'any' or one stage. */
+  pending_status?: string;
   page: number;
   page_size: number;
 };
