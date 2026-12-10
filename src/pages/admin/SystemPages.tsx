@@ -4,7 +4,15 @@
  * Publishing · Publish & Rollback · Backups.
  */
 
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Component,
+  Fragment,
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { EmptyRow, FilterBar, PanelCard, StatusPill } from '../../components/admin/AdminUI';
 import {
@@ -16,10 +24,10 @@ import { confirmToast, showToast } from '../../components/admin/Toast';
 import { useAuth } from '../../hooks/useAuth';
 import { formatEuropeanDate } from '../../lib/dates';
 import { jobSectionsFor } from '../../data/jobSections';
+import { draftPreviewItems } from '../../lib/draftPreview.mjs';
 import {
   draftPreviewHref,
   fetchWorkflowItems,
-  prioritizePreviewItem,
 } from '../../lib/workflowQueue.mjs';
 import {
   api,
@@ -54,99 +62,138 @@ const modules = {
 /* ------------------------------------------------------- Draft & preview */
 
 export function DraftPreviewPage() {
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const requestedType = searchParams.get('type');
   const requestedId = searchParams.get('id');
-  const initialType: EntityType =
+  const type: EntityType =
     requestedType === 'news' || requestedType === 'jobs' || requestedType === 'projects'
       ? requestedType
       : 'news';
-  const previewTarget = useRef(
-    requestedId &&
-      requestedType === initialType &&
-      (requestedType === 'news' || requestedType === 'jobs' || requestedType === 'projects')
-      ? { type: initialType, id: requestedId }
-      : null
-  );
-  const [type, setType] = useState<EntityType>(initialType);
+  const previewId = requestedType === type ? requestedId || null : null;
+  const [retryCount, setRetryCount] = useState(0);
   const [items, setItems] = useState<CmsEnvelope[]>([]);
   const [selectedId, setSelectedId] = useState('');
-  const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const requestKey = JSON.stringify([type, previewId, retryCount]);
+  const [loadedKey, setLoadedKey] = useState('');
 
   useEffect(() => {
     let cancelled = false;
-    setLoading(true);
-    setError('');
-    const target = previewTarget.current?.type === type ? previewTarget.current : null;
-    Promise.all([
+    void Promise.allSettled([
       modules[type].list({ page_size: 100 }),
-      target ? modules[type].get(target.id) : Promise.resolve(null),
+      previewId ? modules[type].get(previewId) : Promise.resolve(null),
     ])
-      .then(([result, requestedItem]) => {
+      .then(([listResult, requestedResult]) => {
         if (cancelled) return;
-        const drafts = result.items.filter((i) => i.cms_status !== 'published');
-        const visibleItems = drafts.length ? drafts : result.items;
-        if (requestedItem) {
-          setItems(prioritizePreviewItem(visibleItems, requestedItem));
-          setSelectedId(requestedItem.id);
-          previewTarget.current = null;
-        } else {
-          setItems(visibleItems);
-          setSelectedId((current) =>
-            current && result.items.some((i) => i.id === current)
-              ? current
-              : (drafts[0] ?? result.items[0])?.id ?? ''
-          );
+        const listedItems: CmsEnvelope[] =
+          listResult.status === 'fulfilled' ? listResult.value.items : [];
+        const requestedItem: CmsEnvelope | null =
+          requestedResult.status === 'fulfilled' ? requestedResult.value : null;
+        const visibleItems = draftPreviewItems(listedItems, requestedItem);
+        const failures = [];
+
+        if (listResult.status === 'rejected') {
+          failures.push(`Could not load the item list. ${errorText(listResult.reason)}`);
         }
+        if (previewId && requestedResult.status === 'rejected') {
+          failures.push(`Could not load the requested preview. ${errorText(requestedResult.reason)}`);
+        }
+
+        setItems(visibleItems);
+        setSelectedId(previewId ? requestedItem?.id ?? '' : visibleItems[0]?.id ?? '');
+        setError(failures.join(' '));
+        setLoadedKey(requestKey);
       })
       .catch((err: unknown) => {
-        if (!cancelled) setError(errorText(err));
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
+        if (!cancelled) {
+          setItems([]);
+          setSelectedId('');
+          setError(errorText(err));
+          setLoadedKey(requestKey);
+        }
       });
     return () => {
       cancelled = true;
     };
-  }, [type]);
+  }, [type, previewId, requestKey]);
 
-  const selected = items.find((i) => i.id === selectedId);
+  const isCurrentRequest = loadedKey === requestKey;
+  const currentItems = isCurrentRequest ? items : [];
+  const currentError = isCurrentRequest ? error : '';
+  const isLoading = !isCurrentRequest;
+  const selected = currentItems.find((i) => i.id === selectedId);
+
+  const changeType = (nextType: string) => {
+    if (nextType !== 'news' && nextType !== 'jobs' && nextType !== 'projects') return;
+    setItems([]);
+    setSelectedId('');
+    setLoadedKey('');
+    setError('');
+    setSearchParams((current) => {
+      const next = new URLSearchParams(current);
+      next.set('type', nextType);
+      next.delete('id');
+      return next;
+    }, { replace: true });
+  };
 
   return (
-    <div className="admin-page">
+    <div className="admin-page" aria-busy={isLoading}>
       <h1>Draft mode &amp; preview</h1>
       <p className="admin-banner">
         See how an unpublished item will look before it goes live. Only
         published content ever reaches the public website.
       </p>
 
-      {error && (
+      {currentError && (
         <p className="admin-login__error" role="alert">
-          {error}
+          {currentError}
         </p>
       )}
+      {currentError && (
+        <button
+          type="button"
+          className="row-action"
+          onClick={() => setRetryCount((count) => count + 1)}
+        >
+          Try again
+        </button>
+      )}
 
-      <div className="admin-form" style={{ maxWidth: '48rem' }}>
+      <div className="admin-form admin-draft-preview__form" style={{ maxWidth: '48rem' }}>
         <label>
           Content type
-          <select value={type} onChange={(e) => setType(e.target.value as EntityType)}>
+          <select value={type} onChange={(e) => changeType(e.target.value)}>
             <option value="news">News articles</option>
             <option value="jobs">Job ads</option>
             <option value="projects">Projects</option>
           </select>
         </label>
         <label>
-          Item {loading && '(loading…)'}
-          <select value={selectedId} onChange={(e) => setSelectedId(e.target.value)}>
-            {items.map((i) => (
-              <option key={i.id} value={i.id}>
-                {(i as { title?: string }).title ?? i.slug} — {i.cms_status}
-              </option>
-            ))}
+          Item {isLoading && '(loading…)'}
+          <select
+            value={currentItems.some((item) => item.id === selectedId) ? selectedId : ''}
+            disabled={isLoading || currentItems.length === 0}
+            onChange={(e) => setSelectedId(e.target.value)}
+          >
+            {currentItems.map((i) => {
+              const title = (i as { title?: unknown }).title;
+              return (
+                <option key={i.id} value={i.id}>
+                  {typeof title === 'string' && title.trim() ? title : i.slug} — {i.cms_status}
+                </option>
+              );
+            })}
           </select>
         </label>
       </div>
+
+      {isLoading && <p role="status">Loading preview…</p>}
+      {!isLoading && !currentError && currentItems.length === 0 && (
+        <p className="admin-banner" role="status">
+          No items are available to preview for this content type.
+        </p>
+      )}
 
       {selected && (
         <div className="admin-preview-frame">
@@ -154,26 +201,63 @@ export function DraftPreviewPage() {
             Preview · <CmsStatusPill status={selected.cms_status} /> · v{selected.version}
             {selected.updated_by ? ` · last edited by ${selected.updated_by}` : ''}
           </p>
-          {type === 'news' && <NewsPreview item={selected as NewsItem} />}
-          {type === 'jobs' && <JobPreview item={selected as JobItem} />}
-          {type === 'projects' && <ProjectPreview item={selected as ProjectItem} />}
+          <PreviewErrorBoundary
+            key={`${type}:${selected.id}:${retryCount}`}
+            onRetry={() => setRetryCount((count) => count + 1)}
+          >
+            {type === 'news' && <NewsPreview item={selected as NewsItem} />}
+            {type === 'jobs' && <JobPreview item={selected as JobItem} />}
+            {type === 'projects' && <ProjectPreview item={selected as ProjectItem} />}
+          </PreviewErrorBoundary>
         </div>
       )}
     </div>
   );
 }
 
+class PreviewErrorBoundary extends Component<
+  { children: ReactNode; onRetry: () => void },
+  { hasError: boolean }
+> {
+  state = { hasError: false };
+
+  static getDerivedStateFromError() {
+    return { hasError: true };
+  }
+
+  componentDidCatch(error: Error) {
+    console.error('Draft preview failed to render.', error);
+  }
+
+  render() {
+    if (!this.state.hasError) return this.props.children;
+    return (
+      <div className="admin-login__error" role="alert">
+        <p>This item could not be rendered. Try again or choose a different item.</p>
+        <button type="button" className="row-action" onClick={this.props.onRetry}>
+          Retry preview
+        </button>
+      </div>
+    );
+  }
+}
+
 function NewsPreview({ item }: { item: NewsItem }) {
-  const image = item.image
-    ? assetUrl(item.image.startsWith('/') || item.image.startsWith('http') ? item.image : `/images/${item.image}`)
+  const imagePath = typeof item.image === 'string' ? item.image : '';
+  const image = imagePath
+    ? assetUrl(imagePath.startsWith('/') || imagePath.startsWith('http') ? imagePath : `/images/${imagePath}`)
     : '';
-  const bodyHtml = item.body_html?.trim();
+  const bodyHtml = typeof item.body_html === 'string' ? item.body_html.trim() : '';
+  const body = Array.isArray(item.body)
+    ? item.body.filter((paragraph): paragraph is string => typeof paragraph === 'string')
+    : [];
   return (
-    <article>
+    <article className="admin-news-preview">
       <h3>{item.title}</h3>
       <time dateTime={item.date}>{item.dateLabel || item.date}</time>
       {image && (
         <img
+          className="admin-news-preview__image"
           src={image}
           alt=""
           style={{ maxWidth: '20rem', display: 'block', margin: '0.75rem 0' }}
@@ -188,9 +272,14 @@ function NewsPreview({ item }: { item: NewsItem }) {
         </p>
       )}
       {bodyHtml ? (
-        <div dangerouslySetInnerHTML={{ __html: bodyHtml }} />
+        <div
+          className="admin-news-preview__body"
+          dangerouslySetInnerHTML={{ __html: bodyHtml }}
+        />
       ) : (
-        (item.body ?? []).map((p, i) => <p key={i}>{p}</p>)
+        <div className="admin-news-preview__body">
+          {body.map((p, i) => <p key={i}>{p}</p>)}
+        </div>
       )}
     </article>
   );

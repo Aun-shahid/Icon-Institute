@@ -4120,6 +4120,58 @@ a.site-footer__contact:hover .site-footer__icon {
   border-radius: var(--radius-lg);
   padding: 1.5rem;
   min-height: 180px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.admin-draft-preview__form,
+.admin-news-preview,
+.admin-news-preview__body {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.admin-draft-preview__form select {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.admin-news-preview,
+.admin-news-preview__body {
+  overflow-wrap: anywhere;
+}
+
+.admin-news-preview__body :where(*) {
+  min-width: 0 !important;
+  max-width: 100% !important;
+}
+
+.admin-news-preview__image,
+.admin-news-preview__body img,
+.admin-news-preview__body video,
+.admin-news-preview__body iframe,
+.admin-news-preview__body svg {
+  max-width: 100% !important;
+}
+
+.admin-news-preview__image,
+.admin-news-preview__body img,
+.admin-news-preview__body video {
+  height: auto;
+}
+
+.admin-news-preview__body table {
+  display: block;
+  width: max-content;
+  max-width: 100% !important;
+  overflow-x: auto;
+}
+
+.admin-news-preview__body pre {
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
 }
 
 .admin-checklist {
