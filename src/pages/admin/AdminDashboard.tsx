@@ -66,6 +66,10 @@ export function AdminDashboard() {
       Object.values(data.workflow_queue).reduce((a, b) => a + b, 0)) ??
     0;
 
+  // The number of single published projects - not the sum of the regional bars,
+  // where a project in several regions is counted once per region.
+  const publishedProjects = data?.by_status?.projects?.published;
+
   return (
     <div className="admin-page">
       <header className="admin-page__header">
@@ -125,7 +129,11 @@ export function AdminDashboard() {
       <div className="admin-split">
         <PanelCard
           title="Projects by region"
-          subtitle="Published projects, as visitors can filter them."
+          subtitle={`${
+            publishedProjects === undefined
+              ? 'Published projects'
+              : `${publishedProjects} published ${publishedProjects === 1 ? 'project' : 'projects'}`
+          }, as visitors can filter them. A project in several regions is counted once in each of them, so the bars can add up to more than the number of projects.`}
         >
           <BarList
             caption="Projects by region"
@@ -141,7 +149,8 @@ export function AdminDashboard() {
           <BarList
             caption="Projects by expertise"
             data={(data?.projects_by_expertise ?? []).map((d) => ({
-              label: EXPERTISE_LABELS[d.label] ?? d.label,
+              // A restored project may have no expertise yet.
+              label: d.label ? (EXPERTISE_LABELS[d.label] ?? d.label) : 'Not set',
               value: d.value,
             }))}
           />

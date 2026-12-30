@@ -374,9 +374,10 @@ function ProjectPreview({ item }: { item: ProjectItem }) {
     <article>
       <h3>{item.title}</h3>
       <p>
-        {item.country} · {item.yearStart}–{item.yearEnd}
+        {item.country ? `${item.country} · ` : ''}
+        {[item.yearStart, item.yearEnd].filter((y) => y != null).join('–')}
       </p>
-      <p>{item.description}</p>
+      {item.description && <p>{item.description}</p>}
     </article>
   );
 }

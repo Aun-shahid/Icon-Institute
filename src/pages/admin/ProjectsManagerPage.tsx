@@ -28,6 +28,7 @@ import {
   workingCopy,
   workingVersion,
 } from '../../lib/pendingRevision.mjs';
+import { regionsOf } from '../../lib/projectSearch.mjs';
 
 const PAGE_SIZE = 10;
 
@@ -35,7 +36,7 @@ type Draft = {
   title: string;
   subtitle: string;
   countries: string[];
-  region: string;
+  regions: string[];
   yearStart: string;
   yearEnd: string;
   periodStart: string;
@@ -49,14 +50,25 @@ type Draft = {
   body: string[];
   image: string;
   pdf: string;
+  recoveryNote: string;
+};
+
+/**
+ * What a project restored from the old website also carries. These fields are
+ * for the CMS only; the public website never receives them.
+ */
+type RecoveryInfo = {
+  legacyId?: string | null;
+  legacyUrl?: string | null;
+  recoveryNote?: string | null;
 };
 
 const EMPTY: Draft = {
   title: '',
   subtitle: '',
   countries: [],
-  // Optional: multi-region / worldwide projects have no single region.
-  region: '',
+  // Optional: a project can belong to several regions, or to none (worldwide).
+  regions: [],
   yearStart: '',
   yearEnd: '',
   periodStart: '',
@@ -70,6 +82,7 @@ const EMPTY: Draft = {
   body: [],
   image: '',
   pdf: '',
+  recoveryNote: '',
 };
 
 export function ProjectsManagerPage() {
@@ -151,20 +164,23 @@ export function ProjectsManagerPage() {
         : item.country
           ? [item.country]
           : [],
-      region: item.region ?? '',
-      yearStart: String(item.yearStart),
-      yearEnd: String(item.yearEnd),
+      regions: regionsOf(item),
+      // A project restored from the old website may lack years, expertise or volume.
+      yearStart: item.yearStart == null ? '' : String(item.yearStart),
+      yearEnd: item.yearEnd == null ? '' : String(item.yearEnd),
       periodStart: item.periodStart ?? '',
       periodEnd: item.periodEnd ?? '',
-      expertise: item.expertise,
-      volume: item.volume,
+      expertise: item.expertise ?? '',
+      volume: item.volume ?? '',
       volumeAmount: item.volumeAmount ?? '',
       financing: item.financing ?? '',
       clientName: item.clientName ?? '',
-      description: item.description,
+      // A restored project may have no summary yet.
+      description: item.description ?? '',
       body: item.body ?? [],
       image: item.image ?? '',
       pdf: item.pdf ?? '',
+      recoveryNote: (item as RecoveryInfo).recoveryNote ?? '',
     });
     setFormError('');
   };
@@ -175,24 +191,28 @@ export function ProjectsManagerPage() {
     setFormError('');
   };
 
+  // Set while a project restored from the old website is being edited.
+  const editingCopy = editing ? (workingCopy(editing) as RecoveryInfo) : null;
+  const recovery =
+    editingCopy && (editingCopy.legacyId || editingCopy.legacyUrl || editingCopy.recoveryNote)
+      ? editingCopy
+      : null;
+
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     setSaving(true);
     setFormError('');
 
-    const start = Number(draft.yearStart);
-    const end = Number(draft.yearEnd);
-    if (end < start) {
+    // Empty years stay empty (sent as "not set"), they are not turned into 0.
+    const start = draft.yearStart.trim() ? Number(draft.yearStart) : null;
+    const end = draft.yearEnd.trim() ? Number(draft.yearEnd) : null;
+    if (start !== null && end !== null && end < start) {
       setFormError('The end year cannot be before the start year.');
       setSaving(false);
       return;
     }
+    // A project may have no country: the list is then sent empty.
     const countries = draft.countries.map((c) => c.trim()).filter(Boolean);
-    if (countries.length === 0) {
-      setFormError('Enter at least one country.');
-      setSaving(false);
-      return;
-    }
     if (draft.periodStart && draft.periodEnd && draft.periodEnd < draft.periodStart) {
       setFormError('The exact end date cannot be before the start date.');
       setSaving(false);
@@ -203,13 +223,16 @@ export function ProjectsManagerPage() {
       title: draft.title,
       subtitle: draft.subtitle || null,
       countries,
-      region: draft.region || null,
+      // The stored order is kept; a newly ticked region is added at the end.
+      regions: draft.regions,
+      // The first region, for anything that still reads the single field.
+      region: draft.regions[0] ?? null,
       yearStart: start,
       yearEnd: end,
       periodStart: draft.periodStart || null,
       periodEnd: draft.periodEnd || null,
-      expertise: draft.expertise,
-      volume: draft.volume,
+      expertise: draft.expertise || null,
+      volume: draft.volume || null,
       volumeAmount: draft.volumeAmount || null,
       financing: draft.financing || null,
       clientName: draft.clientName || null,
@@ -217,6 +240,10 @@ export function ProjectsManagerPage() {
       body: draft.body.filter((p) => p.trim()),
       image: draft.image || null,
       pdf: draft.pdf || null,
+      // Only for a restored project: the note can be shortened or emptied once
+      // the missing details are filled in. The old ID and address are never sent,
+      // so they stay as they are.
+      ...(recovery ? { recoveryNote: draft.recoveryNote } : {}),
     };
     try {
       if (editing) {
@@ -404,6 +431,33 @@ export function ProjectsManagerPage() {
             </p>
           )}
           <fieldset className="cms-fieldset" disabled={saving}>
+            {recovery && (
+              <FormSection
+                title="Restored from the old website"
+                hint="For CMS staff only — never shown on the website."
+              >
+                <Wide>
+                  <p className="field-hint">
+                    {recovery.legacyId && <>Old project ID: {recovery.legacyId}. </>}
+                    {recovery.legacyUrl && <>Old address: {recovery.legacyUrl}</>}
+                  </p>
+                </Wide>
+                <Wide>
+                  <label>
+                    What is still missing
+                    <textarea
+                      rows={3}
+                      value={draft.recoveryNote}
+                      onChange={(e) => setDraft({ ...draft, recoveryNote: e.target.value })}
+                    />
+                    <span className="field-hint">
+                      Fill in the missing details below, then shorten or empty this note.
+                      Nothing was made up for the fields the old page did not have.
+                    </span>
+                  </label>
+                </Wide>
+              </FormSection>
+            )}
             <FormSection title="Heading">
               <Wide>
                 <label>
@@ -446,10 +500,9 @@ export function ProjectsManagerPage() {
               hint="Shown beside icons on the project page. Region, years, expertise and volume also drive the visitor filters."
             >
             <label>
-              Countries *
+              Countries (optional)
               <input
                 type="text"
-                required
                 value={draft.countries.join(', ')}
                 onChange={(e) =>
                   setDraft({ ...draft, countries: e.target.value.split(',') })
@@ -457,40 +510,51 @@ export function ProjectsManagerPage() {
                 placeholder="Zambia — or Burkina Faso, Ghana, Nigeria"
               />
               <span className="field-hint">
-                Separate several countries with commas. A project may span many.
+                Separate several countries with commas. A project may span many. Leave
+                empty if the project names no country — the website then shows no country.
               </span>
             </label>
+            <fieldset className="admin-checkbox-group">
+              <legend>Regions (optional — drive the regional project pages and the filter)</legend>
+              {toOptions(REGION_LABELS).map((o) => (
+                <label key={o.value} className="checkbox-label">
+                  <input
+                    type="checkbox"
+                    checked={draft.regions.includes(o.value)}
+                    onChange={(e) =>
+                      setDraft({
+                        ...draft,
+                        regions: e.target.checked
+                          ? [...draft.regions, o.value]
+                          : draft.regions.filter((r) => r !== o.value),
+                      })
+                    }
+                  />
+                  {o.label}
+                </label>
+              ))}
+              <span className="field-hint">
+                Tick every region the project belongs to: it is listed under each of them, as
+                one project. Leave all empty for a worldwide project.
+              </span>
+            </fieldset>
             <label>
-              Region (optional — drives the regional project pages and the filter)
-              <select
-                value={draft.region}
-                onChange={(e) => setDraft({ ...draft, region: e.target.value })}
-              >
-                <option value="">No region (multi-region / worldwide)</option>
-                {toOptions(REGION_LABELS).map((o) => (
-                  <option key={o.value} value={o.value}>
-                    {o.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              Running period — start year *
+              Running period — start year
               <input
                 type="number"
-                required
                 min={1975}
                 max={2100}
                 value={draft.yearStart}
                 onChange={(e) => setDraft({ ...draft, yearStart: e.target.value })}
               />
-              <span className="field-hint">Used by the visitor's year filter.</span>
+              <span className="field-hint">
+                Used by the visitor's year filter. May stay empty while it is not known.
+              </span>
             </label>
             <label>
-              Running period — end year *
+              Running period — end year
               <input
                 type="number"
-                required
                 min={1975}
                 max={2100}
                 value={draft.yearEnd}
@@ -518,11 +582,12 @@ export function ProjectsManagerPage() {
               />
             </label>
             <label>
-              Expertise area *
+              Expertise area
               <select
                 value={draft.expertise}
                 onChange={(e) => setDraft({ ...draft, expertise: e.target.value })}
               >
+                <option value="">— not set —</option>
                 {toOptions(EXPERTISE_LABELS).map((o) => (
                   <option key={o.value} value={o.value}>
                     {o.label}
@@ -534,11 +599,12 @@ export function ProjectsManagerPage() {
               </span>
             </label>
             <label>
-              Volume bracket * (for the visitor's volume filter)
+              Volume bracket (for the visitor's volume filter)
               <select
                 value={draft.volume}
                 onChange={(e) => setDraft({ ...draft, volume: e.target.value })}
               >
+                <option value="">— not set —</option>
                 {toOptions(VOLUME_LABELS).map((o) => (
                   <option key={o.value} value={o.value}>
                     {o.label}
@@ -582,16 +648,15 @@ export function ProjectsManagerPage() {
             <FormSection title="Description">
               <Wide>
                 <label>
-                  Summary *
+                  Summary (optional)
                   <textarea
                     rows={3}
-                    required
-                    minLength={10}
                     value={draft.description}
                     onChange={(e) => setDraft({ ...draft, description: e.target.value })}
                   />
                   <span className="field-hint">
-                    Short text used in listings and as the page's SEO description.
+                    Short text used in listings and as the page's SEO description. Leave
+                    empty if the project has none — the website then shows no description.
                   </span>
                 </label>
               </Wide>
@@ -601,7 +666,7 @@ export function ProjectsManagerPage() {
                   value={draft.body}
                   onChange={(body) => setDraft({ ...draft, body })}
                   rows={9}
-                  hint="One paragraph per line. Falls back to the summary when empty."
+                  hint="One paragraph per line. Falls back to the summary when empty; with no summary either, the project page shows no description section."
                 />
               </Wide>
               <Wide>
@@ -622,7 +687,7 @@ export function ProjectsManagerPage() {
           <thead>
             <tr>
               <th scope="col">Title</th>
-              <th scope="col">Region</th>
+              <th scope="col">Regions</th>
               <th scope="col">Period</th>
               <th scope="col">Volume</th>
               <th scope="col">CMS status</th>
@@ -638,11 +703,15 @@ export function ProjectsManagerPage() {
               rows.map((item) => (
                 <tr key={item.id}>
                   <td>{item.title}</td>
-                  <td>{item.region ? (REGION_LABELS[item.region] ?? item.region) : '—'}</td>
-                  <td className="admin-table__num">
-                    {item.yearStart}–{item.yearEnd}
+                  <td>
+                    {regionsOf(item)
+                      .map((r) => REGION_LABELS[r] ?? r)
+                      .join(', ') || '—'}
                   </td>
-                  <td>{VOLUME_LABELS[item.volume] ?? item.volume}</td>
+                  <td className="admin-table__num">
+                    {[item.yearStart, item.yearEnd].filter((y) => y != null).join('–') || '—'}
+                  </td>
+                  <td>{item.volume ? (VOLUME_LABELS[item.volume] ?? item.volume) : '—'}</td>
                   <td>
                     <CmsStatusPill status={item.cms_status} />
                     <PendingChangesPill item={item} />

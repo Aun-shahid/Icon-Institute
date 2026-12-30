@@ -13,20 +13,7 @@ import { pageSeo } from '../data/seo';
 import { Pagination } from '../components/Pagination';
 import { usePagination } from '../hooks/usePagination';
 import { usePublished } from '../hooks/usePublished';
-
-/**
- * Search-friendly form of a text: lower case, accents removed, and every run
- * of punctuation or whitespace (hyphens, dashes, commas, "&"…) turned into a
- * single space — so "socio economic" finds "Socio-economic" and "-" finds "–".
- */
-function normaliseSearch(text: string): string {
-  return text
-    .normalize('NFD')
-    .replace(/[̀-ͯ]/g, '')
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}]+/gu, ' ')
-    .trim();
-}
+import { inRegion, matchesSearch, searchTerms } from '../lib/projectSearch.mjs';
 
 export function ProjectsPage() {
   // The published project catalogue, maintained through the CMS Projects
@@ -41,23 +28,20 @@ export function ProjectsPage() {
 
   const filtered = useMemo(() => {
     const currentYear = new Date().getFullYear();
-    // Every word of the query must appear somewhere (in any order), so parts
-    // of a title match even when they are not next to each other.
-    const terms = normaliseSearch(query).split(' ').filter(Boolean);
+    // Every word of the query must appear somewhere (in any order) in the
+    // title, subtitle, country, region, summary or full description.
+    const terms = searchTerms(query);
     return sampleProjects.filter((p) => {
-      if (region && p.region !== region) return false;
-      if (recent === 'last-3' && p.yearEnd < currentYear - 3) return false;
-      if (recent === 'last-5' && p.yearEnd < currentYear - 5) return false;
-      if (year && !(p.yearStart <= +year && p.yearEnd >= +year)) return false;
+      if (!inRegion(p, region)) return false;
+      // A project without years matches no "recent" or year filter.
+      const end = p.yearEnd ?? p.yearStart;
+      const start = p.yearStart ?? p.yearEnd;
+      if (recent === 'last-3' && !(end != null && end >= currentYear - 3)) return false;
+      if (recent === 'last-5' && !(end != null && end >= currentYear - 5)) return false;
+      if (year && !(start != null && end != null && start <= +year && end >= +year)) return false;
       if (expertise && p.expertise !== expertise) return false;
       if (volume && p.volume !== volume) return false;
-      if (terms.length > 0) {
-        const hay = normaliseSearch(
-          `${p.title} ${p.country} ${p.description} ${p.region ?? ''}`
-        );
-        if (!terms.every((term) => hay.includes(term))) return false;
-      }
-      return true;
+      return matchesSearch(p, terms);
     });
   }, [sampleProjects, query, region, recent, year, expertise, volume]);
 

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   projectFilters,
   projectRegions,
@@ -12,6 +12,7 @@ import { projectImage } from '../data/projectImages';
 import { siteSeo } from '../data/seo';
 import { getPublished } from '../hooks/usePublished';
 import { assetUrl } from '../lib/api';
+import { regionsOf } from '../lib/projectSearch.mjs';
 import {
   BankIcon,
   BriefcaseIcon,
@@ -43,7 +44,8 @@ function periodText(project: SampleProject): string {
       .filter(Boolean)
       .join(' - ');
   }
-  return `${project.yearStart} – ${project.yearEnd}`;
+  // A project may have no years at all: the line is then empty and not shown.
+  return [project.yearStart, project.yearEnd].filter((y) => y != null).join(' – ');
 }
 
 /** One icon-labelled fact, as on the original project pages. */
@@ -72,6 +74,7 @@ function Fact({
 
 export function ProjectDetailPage() {
   const { slug } = useParams();
+  const navigate = useNavigate();
 
   // Bundled data covers the first paint and the CMS-offline case; the
   // published record replaces it as soon as it arrives.
@@ -88,6 +91,11 @@ export function ProjectDetailPage() {
       .then((live) => {
         if (cancelled) return;
         if (live) setProject(live);
+        // An earlier address of a project still opens it; show its present
+        // address in the browser, so that is the one visitors share.
+        if (live?.slug && slug && live.slug !== slug) {
+          navigate(`/projects/detail/${live.slug}`, { replace: true });
+        }
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -96,7 +104,7 @@ export function ProjectDetailPage() {
     return () => {
       cancelled = true;
     };
-  }, [slug]);
+  }, [slug, navigate]);
 
   if (!project) {
     return (
@@ -111,19 +119,33 @@ export function ProjectDetailPage() {
     );
   }
 
-  const region = projectRegions.find((r) => r.slug === project.region);
-  const expertiseLabel = expertiseLabels[project.expertise] ?? project.expertise;
+  const projectRegionSlugs = regionsOf(project);
+  const regions = projectRegions.filter((r) => projectRegionSlugs.includes(r.slug));
+  const expertiseLabel = project.expertise
+    ? (expertiseLabels[project.expertise] ?? project.expertise)
+    : undefined;
+  const volumeText =
+    project.volumeAmount ??
+    (project.volume ? (volumeLabels[project.volume] ?? project.volume) : undefined);
   const body = project.body?.filter((p) => p.trim()) ?? [];
-  const paragraphs = body.length > 0 ? body : [project.description];
+  // A project may have neither a description nor a summary: nothing is shown then.
+  const summary = project.description?.trim() ?? '';
+  const paragraphs = body.length > 0 ? body : summary ? [summary] : [];
+  const period = periodText(project);
+  // For search engines only: the subtitle, else the summary, else the title.
+  const seoDescription = project.subtitle?.trim() || summary || project.title;
   const countries = project.countries?.length
     ? project.countries.join(', ')
     : project.country;
+  const hasFacts = Boolean(
+    period || countries || expertiseLabel || volumeText || project.financing || project.clientName
+  );
 
   return (
     <div className="project-detail">
       <Seo
         title={`${project.title} | Projects | ICON-INSTITUTE`}
-        description={project.subtitle ?? project.description}
+        description={seoDescription}
         path={`/projects/detail/${project.slug ?? project.id}`}
         type="article"
         image={project.image ?? siteSeo.defaultImage}
@@ -131,10 +153,14 @@ export function ProjectDetailPage() {
           '@context': 'https://schema.org',
           '@type': 'Project',
           name: project.title,
-          description: project.subtitle ?? project.description,
-          areaServed: countries,
-          startDate: project.periodStart ?? String(project.yearStart),
-          endDate: project.periodEnd ?? String(project.yearEnd),
+          description: project.subtitle?.trim() || summary || undefined,
+          // A project may name no country; the property is then left out.
+          areaServed: countries || undefined,
+          startDate:
+            project.periodStart ??
+            (project.yearStart != null ? String(project.yearStart) : undefined),
+          endDate:
+            project.periodEnd ?? (project.yearEnd != null ? String(project.yearEnd) : undefined),
           funder: project.financing
             ? { '@type': 'Organization', name: project.financing }
             : undefined,
@@ -146,12 +172,12 @@ export function ProjectDetailPage() {
         <div className="container">
           <p className="back-link">
             <Link to="/projects">← All projects</Link>
-            {region && (
-              <>
+            {regions.map((region) => (
+              <span key={region.slug}>
                 {' · '}
                 <Link to={region.href}>Projects {region.title}</Link>
-              </>
-            )}
+              </span>
+            ))}
           </p>
 
           <div className="project-detail__grid">
@@ -171,10 +197,14 @@ export function ProjectDetailPage() {
                 aspectRatio="16 / 9"
               />
 
-              <h3 className="project-detail__section-title">Project description</h3>
-              {paragraphs.map((paragraph, i) => (
-                <p key={i}>{paragraph}</p>
-              ))}
+              {paragraphs.length > 0 && (
+                <>
+                  <h3 className="project-detail__section-title">Project description</h3>
+                  {paragraphs.map((paragraph, i) => (
+                    <p key={i}>{paragraph}</p>
+                  ))}
+                </>
+              )}
 
               {project.pdf && (
                 <p className="project-detail__download">
@@ -192,20 +222,23 @@ export function ProjectDetailPage() {
               )}
             </article>
 
+            {/* A project with no fact at all gets no empty box. */}
+            {hasFacts && (
             <aside className="project-detail__facts" aria-label="Project facts">
               <dl className="project-facts">
-                <Fact icon={CalendarIcon} label="Period" value={periodText(project)} />
+                <Fact icon={CalendarIcon} label="Period" value={period} />
                 <Fact icon={MapPinIcon} label="Country" value={countries} />
                 <Fact icon={BriefcaseIcon} label="Expertise" value={expertiseLabel} />
                 <Fact
                   icon={CoinsIcon}
                   label="Volume"
-                  value={project.volumeAmount ?? volumeLabels[project.volume] ?? project.volume}
+                  value={volumeText}
                 />
                 <Fact icon={BankIcon} label="Financing" value={project.financing} />
                 <Fact icon={UsersIcon} label="Client name" value={project.clientName} />
               </dl>
             </aside>
+            )}
           </div>
         </div>
       </section>

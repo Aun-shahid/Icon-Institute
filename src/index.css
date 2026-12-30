@@ -4088,6 +4088,30 @@ a.site-footer__contact:hover .site-footer__icon {
   gap: 0.45rem;
 }
 
+/* Several tick boxes that answer one question (a project's regions). */
+.admin-checkbox-group {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr));
+  gap: 0.45rem 1.25rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.admin-checkbox-group legend {
+  padding: 0;
+  margin-bottom: 0.5rem;
+  font-size: 0.8rem;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  color: hsl(var(--foreground));
+}
+
+.admin-checkbox-group .field-hint {
+  grid-column: 1 / -1;
+}
+
 .admin-error {
   color: hsl(0 74% 42%);
   font-weight: 600;

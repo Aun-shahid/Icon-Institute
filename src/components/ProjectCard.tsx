@@ -22,7 +22,8 @@ export function projectPeriod(project: SampleProject): string {
       .filter(Boolean)
       .join(' - ');
   }
-  return `${project.yearStart} – ${project.yearEnd}`;
+  // A project may have no years at all: the line is then empty and not shown.
+  return [project.yearStart, project.yearEnd].filter((y) => y != null).join(' – ');
 }
 
 /**
@@ -32,7 +33,11 @@ export function projectPeriod(project: SampleProject): string {
  */
 export function ProjectCard({ project }: { project: SampleProject }) {
   const href = `/projects/detail/${project.slug ?? project.id}`;
-  const { Icon, accent } = getExpertiseIcon(project.expertise);
+  const { Icon, accent } = getExpertiseIcon(project.expertise ?? '');
+  const period = projectPeriod(project);
+  const volume =
+    project.volumeAmount ??
+    (project.volume ? (volumeLabels[project.volume] ?? project.volume) : '');
   const countries = project.countries?.length
     ? project.countries.join(', ')
     : project.country;
@@ -57,11 +62,12 @@ export function ProjectCard({ project }: { project: SampleProject }) {
 
         <span className="project-card__body">
           <h3 className="project-card__title">{project.title}</h3>
-          <span className="project-card__meta">{countries}</span>
-          <span className="project-card__meta">{projectPeriod(project)}</span>
-          <span className="project-card__meta project-card__meta--volume">
-            {project.volumeAmount ?? volumeLabels[project.volume] ?? project.volume}
-          </span>
+          {/* A project may name no country: no empty line is shown for it. */}
+          {countries && <span className="project-card__meta">{countries}</span>}
+          {period && <span className="project-card__meta">{period}</span>}
+          {volume && (
+            <span className="project-card__meta project-card__meta--volume">{volume}</span>
+          )}
         </span>
       </Link>
     </article>

@@ -1,6 +1,6 @@
 const fs = require('fs');
 const path = require('path');
-const html = fs.readFileSync(path.join(__dirname, '../public/website structure.txt'), 'utf8');
+const html = fs.readFileSync(path.join(__dirname, '../migration-source/website structure.txt'), 'utf8');
 const big = html.slice(563209, 3129796);
 
 // Search for project titles patterns in various forms

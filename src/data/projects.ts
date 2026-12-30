@@ -28,17 +28,21 @@ export type SampleProject = {
   /** Joined display string, kept in step with `countries` by the CMS. */
   country: string;
   countries?: string[];
-  /** Optional — absent for multi-region or worldwide projects. */
+  /** The first of `regions`; absent for a worldwide project. */
   region?: string | null;
-  yearStart: number;
-  yearEnd: number;
+  /** Every region the project belongs to (absent on older bundled data). */
+  regions?: string[];
+  // Optional: a project restored from the old website may lack its years,
+  // its expertise or its volume. Nothing is shown for a missing one.
+  yearStart?: number;
+  yearEnd?: number;
   /** Exact running period when known, e.g. 2025-12-01. */
   periodStart?: string;
   periodEnd?: string;
   /** Pre-formatted period, e.g. `01/12/2025 - 31/01/2028`. */
   periodLabel?: string;
-  expertise: string;
-  volume: string;
+  expertise?: string;
+  volume?: string;
   /** Exact contract value, e.g. `321.980 €`. */
   volumeAmount?: string;
   financing?: string;

@@ -199,8 +199,11 @@ export type ProjectItem = CmsEnvelope & {
   /** Joined display string, derived from `countries` by the backend. */
   country: string;
   countries: string[];
-  /** Optional — absent for multi-region or worldwide projects. */
+  /** The first of `regions`; null for a worldwide project. */
   region: string | null;
+  /** Every region the project belongs to. Absent on records saved before a
+   *  project could have several — those only carry `region`. */
+  regions?: string[];
   yearStart: number;
   yearEnd: number;
   periodStart: string | null;

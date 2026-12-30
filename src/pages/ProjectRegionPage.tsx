@@ -11,6 +11,7 @@ import { Seo } from '../components/Seo';
 import { Pagination } from '../components/Pagination';
 import { usePagination } from '../hooks/usePagination';
 import { usePublished } from '../hooks/usePublished';
+import { inRegion } from '../lib/projectSearch.mjs';
 
 export function ProjectRegionPage() {
   const { region } = useParams();
@@ -18,7 +19,8 @@ export function ProjectRegionPage() {
   const home = usePublished<HomeData>('/pages/home', bundledHome);
   const mapImage = home.projectsWorldwide.image || 'icon_projects.jpg';
   const meta = projectRegions.find((r) => r.slug === region);
-  const projects = sampleProjects.filter((p) => p.region === region);
+  // A project with several regions is listed on each of their pages.
+  const projects = sampleProjects.filter((p) => !!region && inRegion(p, region));
 
   // Called before the early return below to keep hook order stable.
   const { page, totalPages, pageItems, setPage, from, to, total } = usePagination(
