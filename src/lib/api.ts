@@ -668,7 +668,11 @@ export const api = {
 
   news: contentModule<NewsItem>('news'),
   jobs: contentModule<JobItem>('jobs'),
-  projects: contentModule<ProjectItem>('projects'),
+  projects: {
+    ...contentModule<ProjectItem>('projects'),
+    /** Countries named on project records, for the Projects Manager's country filter. */
+    countries: () => send<string[]>('/projects/countries'),
+  },
 
   media: {
     list: (params: {

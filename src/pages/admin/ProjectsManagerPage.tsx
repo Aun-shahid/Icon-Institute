@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { EmptyRow, FilterBar } from '../../components/admin/AdminUI';
 import { Pagination } from '../../components/Pagination';
 import {
@@ -79,7 +79,20 @@ export function ProjectsManagerPage() {
   const [region, setRegion] = useState('');
   const [expertise, setExpertise] = useState('');
   const [volume, setVolume] = useState('');
+  const [country, setCountry] = useState('');
+  const [countries, setCountries] = useState<string[]>([]);
   const [page, setPage] = useState(1);
+
+  // The choices are the countries already stored on project records.
+  const loadCountries = useCallback(() => {
+    api.projects
+      .countries()
+      .then(setCountries)
+      .catch(() => {
+        /* The list still works without the country filter. */
+      });
+  }, []);
+  useEffect(loadCountries, [loadCountries]);
 
   const params = useMemo(
     () => ({
@@ -88,8 +101,10 @@ export function ProjectsManagerPage() {
       region: region || undefined,
       expertise: expertise || undefined,
       volume: volume || undefined,
+      // Matches a project when it is ANY of the project's countries.
+      country: country || undefined,
     }),
-    [q, cmsStatus, region, expertise, volume]
+    [q, cmsStatus, region, expertise, volume, country]
   );
   const { rows, total, totalPages, loading, error, reload } = useApiList<ProjectItem>(
     (p) => api.projects.list(p),
@@ -111,6 +126,7 @@ export function ProjectsManagerPage() {
     showToast(message);
     setActionError('');
     reload();
+    loadCountries();
   };
 
   const openCreate = () => {
@@ -212,6 +228,7 @@ export function ProjectsManagerPage() {
       }
       closeForm();
       reload();
+      loadCountries();
     } catch (err) {
       setFormError(errorText(err));
     } finally {
@@ -226,10 +243,16 @@ export function ProjectsManagerPage() {
       showToast(`Deleted “${item.title}”.`);
       showToast(`Deleted “${item.title}”.`);
       reload();
+      loadCountries();
     } catch (err) {
       setActionError(errorText(err));
     }
   };
+
+  // Keeps the selected country in the dropdown even if no record names it any more.
+  const countryOptions = (country && !countries.includes(country) ? [country, ...countries] : countries).map(
+    (name) => ({ value: name, label: name })
+  );
 
   const from = total === 0 ? 0 : (page - 1) * PAGE_SIZE + 1;
   const to = Math.min(page * PAGE_SIZE, total);
@@ -284,6 +307,17 @@ export function ProjectsManagerPage() {
             options: toOptions(REGION_LABELS),
           },
           {
+            id: 'projects-country',
+            label: 'Country',
+            value: country,
+            onChange: (v) => {
+              setCountry(v);
+              setPage(1);
+            },
+            allLabel: 'All countries',
+            options: countryOptions,
+          },
+          {
             id: 'projects-expertise',
             label: 'Expertise',
             value: expertise,
@@ -314,6 +348,7 @@ export function ProjectsManagerPage() {
           setRegion('');
           setExpertise('');
           setVolume('');
+          setCountry('');
           setPage(1);
         }}
         action={
