@@ -29,8 +29,25 @@ import {
   workingVersion,
 } from '../../lib/pendingRevision.mjs';
 import { regionsOf } from '../../lib/projectSearch.mjs';
+import { countryOptions as buildCountryOptions, listForCountries, storedNamesFor } from '../../lib/countryOptions.mjs';
 
 const PAGE_SIZE = 10;
+
+// One page of the list. A country choice that stands for several stored names
+// ("Tunisia" and "and Tunisia") is fetched name by name and combined here.
+function listProjects(params: Record<string, unknown>) {
+  const { countryNames, page, page_size, ...rest } = params;
+  if (Array.isArray(countryNames)) {
+    return listForCountries<ProjectItem>(
+      (p) => api.projects.list(p),
+      rest,
+      countryNames as string[],
+      Number(page),
+      Number(page_size)
+    );
+  }
+  return api.projects.list(params);
+}
 
 type Draft = {
   title: string;
@@ -107,6 +124,14 @@ export function ProjectsManagerPage() {
   }, []);
   useEffect(loadCountries, [loadCountries]);
 
+  // The choices show each country once and correctly spelt; `country` holds the
+  // label shown, and each label knows the stored names it stands for.
+  const countryChoices = useMemo(() => buildCountryOptions(countries), [countries]);
+  const countryNames = useMemo(
+    () => storedNamesFor(countryChoices, country),
+    [countryChoices, country]
+  );
+
   const params = useMemo(
     () => ({
       search: q || undefined,
@@ -115,12 +140,13 @@ export function ProjectsManagerPage() {
       expertise: expertise || undefined,
       volume: volume || undefined,
       // Matches a project when it is ANY of the project's countries.
-      country: country || undefined,
+      country: countryNames.length === 1 ? countryNames[0] : undefined,
+      countryNames: countryNames.length > 1 ? countryNames : undefined,
     }),
-    [q, cmsStatus, region, expertise, volume, country]
+    [q, cmsStatus, region, expertise, volume, countryNames]
   );
   const { rows, total, totalPages, loading, error, reload } = useApiList<ProjectItem>(
-    (p) => api.projects.list(p),
+    listProjects,
     params,
     page,
     PAGE_SIZE
@@ -277,9 +303,10 @@ export function ProjectsManagerPage() {
   };
 
   // Keeps the selected country in the dropdown even if no record names it any more.
-  const countryOptions = (country && !countries.includes(country) ? [country, ...countries] : countries).map(
-    (name) => ({ value: name, label: name })
-  );
+  const choiceLabels = countryChoices.map((c) => c.label);
+  const countryOptions = (
+    country && !choiceLabels.includes(country) ? [country, ...choiceLabels] : choiceLabels
+  ).map((label) => ({ value: label, label }));
 
   const from = total === 0 ? 0 : (page - 1) * PAGE_SIZE + 1;
   const to = Math.min(page * PAGE_SIZE, total);
@@ -300,6 +327,7 @@ export function ProjectsManagerPage() {
       )}
 
       <FilterBar
+        fixedLayout
         search={{
           id: 'projects-q',
           label: 'Search projects',

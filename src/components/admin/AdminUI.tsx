@@ -117,7 +117,14 @@ export function FilterBar({
   totalCount,
   onReset,
   action,
+  fixedLayout = false,
 }: {
+  /**
+   * Gives every filter its own grid cell, so no filter moves when a value, an
+   * option list or the result count changes. Only the width of the screen
+   * decides how many filters fit in one row.
+   */
+  fixedLayout?: boolean;
   search?: {
     id: string;
     label: string;
@@ -135,7 +142,7 @@ export function FilterBar({
     (search ? search.value !== '' : false) || selects.some((s) => s.value !== '');
 
   return (
-    <div className="admin-filters">
+    <div className={fixedLayout ? 'admin-filters admin-filters--fixed' : 'admin-filters'}>
       <div className="admin-filters__controls">
         {search && (
           <label className="admin-filters__field admin-filters__field--search" htmlFor={search.id}>

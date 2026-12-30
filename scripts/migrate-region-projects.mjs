@@ -10,6 +10,7 @@
 import { writeFileSync, mkdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { splitCountryText } from '../src/lib/countryOptions.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const API =
@@ -189,10 +190,8 @@ function parseCountries(raw) {
   const t = decodeHtml(raw);
   if (!t) return ['Various countries'];
   if (/^various/i.test(t)) return ['Various countries'];
-  return t
-    .split(/,|\/|;|\band\b/i)
-    .map((c) => c.trim())
-    .filter(Boolean);
+  // Never cuts a name such as "Trinidad and Tobago" in two.
+  return splitCountryText(t);
 }
 
 function iconboxValue(html, title) {
